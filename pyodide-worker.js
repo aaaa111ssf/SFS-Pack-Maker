@@ -32,7 +32,7 @@ json.dumps({'tracks': tracks, 'before': before, 'after': len(payload)})
 `;
 
 async function boot() {
-  progress('正在加载 Python 运行时…（首次约 14 MB）', 0.05);
+  progress('正在加载 Python 运行时…（首次约 9 MB，之后走缓存）', 0.05);
   py = await loadPyodide({
     indexURL: './pyodide/',
     stdout: () => {},

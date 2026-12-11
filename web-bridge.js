@@ -92,7 +92,7 @@
     startEngine();
   });
 
-  // 页面加载完就在后台把引擎热起来，用户填好表时一般已就绪
+  // 引擎不抢首屏带宽：用户一动手、或者 6 秒后再后台启动
   function warmUp() {
     // 手机流量下不主动下载 14 MB，等真的点导出再启动
     const conn = navigator.connection;
@@ -102,8 +102,23 @@
       chipState('导出引擎待启动（弱网省流量）', 0, 'idle');
       return;
     }
-    // 先让画布画出来，别和首屏抢带宽
-    setTimeout(startEngine, 1500);
+    const start = () => { if (!worker) startEngine(); };
+    // 已经有缓存就别等，直接起（sw 命中时几乎不占带宽）
+    if (navigator.storage?.estimate) {
+      navigator.storage.estimate().then(({ usage = 0 }) => {
+        if (usage > 8 * 1024 * 1024) start();
+      }).catch(() => {});
+    }
+    window.addEventListener('pointerdown', start, { once: true, passive: true });
+    window.addEventListener('keydown', start, { once: true, passive: true });
+    setTimeout(start, 6000);
+  }
+
+  // 注册离线缓存，第二次打开直接走本地缓存
+  if ('serviceWorker' in navigator && location.protocol.startsWith('http')) {
+    window.addEventListener('load', () => {
+      navigator.serviceWorker.register('./sw.js').catch((error) => console.warn('离线缓存未启用', error));
+    });
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warmUp);
