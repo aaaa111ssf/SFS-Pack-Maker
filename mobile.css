@@ -1,0 +1,385 @@
+/* 手机端：整页不滚动，画布铺满，左右面板改成抽屉 */
+/* 网页版只做 MOD 制作和导出，蓝图相关全部隐藏 */
+
+#editor-mode-blueprint,
+[data-workspace-mode="blueprint"],
+#bp-canvas,
+.blueprint-name-field,
+#bp-adb-dialog,
+#bp-adb-open { display: none !important; }
+
+html, body {
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (max-width: 760px), (pointer: coarse) {
+  html, body { height: 100%; overflow: hidden; }
+
+  /* 高度跟着实际可见区域走，避免地址栏把底部顶出去 */
+  .editor-shell { height: var(--sfs-vh, 100vh); height: var(--sfs-vh, 100dvh); min-height: 0; overflow: hidden; }
+
+  /* ---- 顶栏：压成两行，只留图标 ---- */
+  .topbar {
+    flex-wrap: wrap;
+    row-gap: 5px;
+    gap: 6px;
+    min-height: 0;
+    padding: calc(5px + env(safe-area-inset-top, 0px)) 8px 5px;
+  }
+  .identity { flex: none; }
+  .identity-text { display: none; }
+  #editor-mode-mod { display: none; }
+  .brand-mark { width: 28px; height: 28px; }
+  .project-field { flex: 1 1 96px; margin: 0; padding-left: 6px; }
+  .project-name { width: 100%; min-width: 0; padding-inline: 6px; }
+  .project-actions {
+    flex: 0 0 auto;
+    order: 3;
+    width: 100%;
+    gap: 3px;
+    margin-left: 0;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+  .project-actions::-webkit-scrollbar { display: none; }
+  .project-actions .command { min-height: 34px; padding-inline: 8px; }
+  .project-actions .command span { display: none; }
+  .project-actions .command svg { width: 16px; height: 16px; }
+  .export-group { gap: 3px; }
+
+  /* ---- 工具条：单行横滑 ---- */
+  .workbar {
+    flex-wrap: nowrap;
+    gap: 5px;
+    min-height: 0;
+    padding: 3px 6px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .workbar::-webkit-scrollbar { display: none; }
+  .workbar > * { flex: none; }
+  .workbar .command span { display: none; }
+  .workbar .command { min-height: 32px; padding-inline: 6px; }
+  .view-width-field, .view-width-label { display: none; }
+  .viewport-controls { margin-left: 6px; }
+
+  /* ---- 主区：画布独占 ---- */
+  .workspace {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-areas: "tools" "view";
+    grid-template-rows: auto minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .toolrail {
+    flex-direction: row;
+    align-items: center;
+    gap: 3px;
+    padding: 3px 6px;
+    border-right: 0;
+    border-bottom: 1px solid var(--edge);
+    overflow-x: auto;
+    overflow-y: hidden;
+    scrollbar-width: none;
+  }
+  .toolrail::-webkit-scrollbar { display: none; }
+  .tool-button {
+    flex: none;
+    width: 44px;
+    height: 40px;
+    gap: 0;
+  }
+  .tool-button span { display: none; }
+  .tool-button kbd { display: none; }
+  .tool-button svg { width: 20px; height: 20px; }
+  .toolrail-divider { width: 1px; height: 22px; margin: 0 3px; }
+  .viewport { min-height: 0; }
+
+  /* ---- 左右面板：抽屉 ---- */
+  .tree-sidebar, .inspector {
+    position: fixed;
+    z-index: 70;
+    top: 0;
+    bottom: 0;
+    max-width: 92vw;
+    padding-top: calc(8px + env(safe-area-inset-top, 0px));
+    padding-bottom: calc(64px + env(safe-area-inset-bottom, 0px));
+    box-shadow: 0 0 26px #040b14b3;
+    overscroll-behavior: contain;
+    transition: transform .2s ease;
+    will-change: transform;
+  }
+  .tree-sidebar {
+    left: 0;
+    width: var(--sfs-left-w, min(300px, 74vw));
+    transform: translateX(-102%);
+  }
+  .inspector {
+    right: 0;
+    width: var(--sfs-right-w, min(300px, 74vw));
+    transform: translateX(102%);
+  }
+  body.sfs-drawer-left .tree-sidebar { transform: none; }
+  body.sfs-drawer-right .inspector { transform: none; }
+
+  /* ---- 抽屉开关（悬浮底部） ---- */
+  #sfs-dock {
+    position: fixed;
+    left: 50%;
+    bottom: calc(34px + env(safe-area-inset-bottom, 0px));
+    z-index: 90;
+    display: flex;
+    gap: 8px;
+    padding: 5px;
+    border: 1px solid #2f4a61;
+    border-radius: 24px;
+    background: #101d2adb;
+    backdrop-filter: blur(8px);
+    box-shadow: 0 10px 26px #040b14b3;
+    transform: translateX(-50%);
+  }
+  #sfs-dock button {
+    display: flex;
+    flex: none;
+    align-items: center;
+    gap: 6px;
+    min-height: 38px;
+    padding: 0 12px;
+    white-space: nowrap;
+    border: 1px solid transparent;
+    border-radius: 19px;
+    background: #1b2f42;
+    color: var(--ink);
+    font-size: 13px;
+  }
+  #sfs-dock button svg { width: 17px; height: 17px; }
+  #sfs-dock button[aria-pressed="true"] {
+    border-color: #3b6788;
+    background: var(--selected);
+    color: #c5efff;
+  }
+
+  /* ---- 状态栏 ---- */
+  .statusbar {
+    min-height: 26px;
+    padding: 2px 8px calc(2px + env(safe-area-inset-bottom, 0px));
+    font-size: 10px;
+    gap: 6px;
+  }
+  .status-metrics { display: none; }
+
+  /* 导出引擎提示条：避开抽屉开关 */
+  #sfs-engine-chip {
+    top: 8px;
+    right: 8px;
+    left: auto;
+    bottom: auto;
+    min-width: 0;
+    max-width: min(72vw, 270px);
+    padding: 6px 10px 8px;
+    font-size: 11px;
+  }
+
+  /* 触摸时输入框别触发自动放大 */
+  input:focus, select:focus, textarea:focus { font-size: 16px; }
+  .command, .icon-button, select, input { touch-action: manipulation; }
+  #viewport canvas { touch-action: none; }
+  .tree-list { max-height: none !important; }
+
+  dialog { max-width: calc(100vw - 16px); }
+}
+
+/* ---- 横屏：工具栏回到左侧竖排，把高度让给画布 ---- */
+@media (max-width: 760px) and (orientation: landscape),
+         (pointer: coarse) and (orientation: landscape) {
+  .workspace {
+    grid-template-columns: 48px minmax(0, 1fr);
+    grid-template-areas: "tools view";
+    grid-template-rows: minmax(0, 1fr);
+  }
+  .toolrail {
+    flex-direction: column;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 3px;
+    padding: 4px 2px;
+    border-bottom: 0;
+    border-right: 1px solid var(--edge);
+    overflow-y: auto;
+    overflow-x: hidden;
+  }
+  .tool-button { width: 42px; height: 38px; }
+  .toolrail-divider { width: 26px; height: 1px; margin: 3px 0; }
+
+  .topbar { flex-wrap: nowrap; padding-top: calc(4px + env(safe-area-inset-top, 0px)); }
+  .project-actions { width: auto; order: 0; flex: none; }
+  .project-field { flex: 1 1 auto; }
+  #export-density { display: none; }
+
+  .workbar { padding-block: 2px; }
+  .statusbar { min-height: 22px; }
+  #sfs-dock { bottom: calc(26px + env(safe-area-inset-bottom, 0px)); padding: 3px; }
+  #sfs-dock button { min-height: 34px; padding-inline: 12px; }
+  #sfs-engine-chip { top: 6px; right: 6px; max-width: min(60vw, 260px); }
+}
+
+/* 刘海屏安全区 */
+@supports (padding: env(safe-area-inset-left)) {
+  .topbar { padding-left: max(8px, env(safe-area-inset-left)); padding-right: max(8px, env(safe-area-inset-right)); }
+  .toolrail { padding-left: max(2px, env(safe-area-inset-left)); }
+}
+
+/* ---- 抽屉边缘拖拽条 / 收起按钮 / 横屏建议 ---- */
+@media (max-width: 760px), (pointer: coarse) {
+  .sfs-grip {
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    z-index: 80;
+    display: none;
+    width: 22px;
+    touch-action: none;
+    cursor: col-resize;
+  }
+  .sfs-grip[data-side="left"] { left: calc(var(--sfs-left-w, 300px) - 11px); }
+  .sfs-grip[data-side="right"] { right: calc(var(--sfs-right-w, 300px) - 11px); }
+  body.sfs-drawer-left .sfs-grip[data-side="left"],
+  body.sfs-drawer-right .sfs-grip[data-side="right"] { display: block; }
+
+  .sfs-grip i {
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    width: 6px;
+    height: 52px;
+    margin: -26px 0 0 -3px;
+    border-radius: 3px;
+    background: #6d94b1;
+    box-shadow: 0 0 0 1px #0e1b27, 0 0 10px #0a1622;
+    transition: background .15s ease, height .15s ease;
+  }
+  .sfs-grip.is-dragging i,
+  .sfs-grip:active i { background: var(--accent); height: 74px; margin-top: -37px; }
+
+  .sfs-drawer-close {
+    position: fixed;
+    z-index: 81;
+    display: none;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    padding: 0;
+    border: 1px solid #33506a;
+    border-radius: 50%;
+    background: #16273ae6;
+    color: var(--ink);
+    backdrop-filter: blur(6px);
+    bottom: calc(92px + env(safe-area-inset-bottom, 0px));
+  }
+  .sfs-drawer-close svg { width: 16px; height: 16px; }
+  .sfs-drawer-close[data-side="left"] { left: calc(var(--sfs-left-w, 300px) - 19px); }
+  .sfs-drawer-close[data-side="right"] { right: calc(var(--sfs-right-w, 300px) - 19px); }
+  body.sfs-drawer-left .sfs-drawer-close[data-side="left"],
+  body.sfs-drawer-right .sfs-drawer-close[data-side="right"] { display: flex; }
+
+  #sfs-rotate-hint {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    top: 10px;
+    z-index: 28;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 12px;
+    border: 1px solid #3a5c78;
+    border-radius: 12px;
+    background: #16273af2;
+    box-shadow: 0 10px 26px #040b14b3;
+    font-size: 12px;
+    line-height: 1.45;
+  }
+  #sfs-rotate-hint p { flex: 1 1 100%; margin: 0; color: var(--muted); }
+  #sfs-rotate-hint strong { display: block; margin-bottom: 2px; color: var(--ink); font-size: 13px; }
+  #sfs-rotate-hint button {
+    flex: 1 1 0;
+    min-height: 36px;
+    padding: 0 12px;
+    border: 1px solid #33506a;
+    border-radius: 18px;
+    background: #1b2f42;
+    color: var(--ink);
+    font-size: 13px;
+  }
+  #sfs-rotate-hint button[data-act="rotate"] {
+    border-color: #3b6788;
+    background: var(--selected);
+    color: #c5efff;
+  }
+  body.sfs-drawer-left #sfs-rotate-hint,
+  body.sfs-drawer-right #sfs-rotate-hint { display: none; }
+}
+
+/* 已经横过来了就不用再劝 */
+@media (orientation: landscape) {
+  #sfs-rotate-hint { display: none; }
+}
+
+/* 抽屉打开时先让位，避免状态条被压在抽屉下面 */
+@media (max-width: 760px), (pointer: coarse) {
+  body.sfs-drawer-left #sfs-engine-chip,
+  body.sfs-drawer-right #sfs-engine-chip { opacity: 0; pointer-events: none; }
+}
+
+/* 手机端：已添加属性行加大，方便点 */
+@media (max-width: 760px), (pointer: coarse) {
+  .properties-module-row { min-height: 38px; padding: 4px 6px 4px 10px; font-size: 13px; }
+  .properties-module-row .row-remove { width: 34px; height: 34px; }
+  .properties-module-row .row-remove svg { width: 15px; height: 15px; }
+  .properties-module-row .detail { font-size: 12px; }
+  .properties-module-row.is-empty { font-size: 12px; }
+}
+
+/* 手机端点击目标放大：原来 24~26px 的图标按钮太容易点错 */
+@media (max-width: 760px), (pointer: coarse) {
+  .icon-button { min-width: 34px; min-height: 32px; }
+  .section-actions .icon-button { min-width: 32px; min-height: 30px; }
+  .section-actions .icon-button svg { width: 15px; height: 15px; }
+  .zoom-control .icon-button { width: 30px; min-width: 30px; min-height: 32px; }
+  #zoom-level { min-width: 38px; }
+  .component-create-controls .command { min-height: 34px; }
+  .tree-command-row .command { min-height: 34px; }
+  .attachment-placement .command,
+  .game-module-add-row .command { min-height: 36px; }
+  #sfs-dock, #sfs-engine-chip, .sfs-drawer-close { -webkit-backdrop-filter: blur(8px); }
+}
+
+/* 画布左下角的「适应视图」：工具条横向滚动时它会被挤到屏幕外 */
+@media (max-width: 760px), (pointer: coarse) {
+  #sfs-fit {
+    position: absolute;
+    left: 10px;
+    bottom: 10px;
+    z-index: 30;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+    min-height: 34px;
+    padding: 0 11px;
+    border: 1px solid #33506a;
+    border-radius: 17px;
+    background: #16273ae6;
+    color: var(--ink);
+    font-size: 12px;
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+  #sfs-fit svg { width: 15px; height: 15px; }
+  body.sfs-drawer-left #sfs-fit,
+  body.sfs-drawer-right #sfs-fit { display: none; }
+}

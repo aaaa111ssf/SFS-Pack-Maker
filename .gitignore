@@ -1,0 +1,4 @@
+*.md
+
+# 本地调试/测试产物
+tools/tpk_ar/__pycache__/

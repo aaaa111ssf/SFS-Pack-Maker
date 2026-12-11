@@ -1,0 +1,159 @@
+/* 网页版专用样式：导出引擎状态条 + 隐藏桌面版专有入口 */
+
+/* 桌面版专有功能全部藏掉（网页版只做 MOD 制作和导出） */
+#editor-mode-blueprint,
+#bp-adb-open,
+#bp-adb-dialog,
+#mod-pack-phone,
+#mod-pack-adb-dialog,
+[data-workspace-mode="blueprint"] { display: none !important; }
+
+/* 导出引擎状态条 */
+#sfs-engine-chip {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 30;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 176px;
+  max-width: 280px;
+  padding: 8px 12px 10px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45);
+  font-size: 12px;
+  line-height: 1.4;
+  color: var(--ink);
+  cursor: default;
+  transition: opacity .25s ease, transform .25s ease;
+}
+
+#sfs-engine-chip.is-hidden {
+  opacity: 0;
+  transform: translateY(-6px);
+  pointer-events: none;
+}
+
+#sfs-engine-chip[data-state="error"] {
+  border-color: #7f2f38;
+  color: #ffc6cc;
+  cursor: pointer;
+}
+
+#sfs-engine-chip[data-state="ready"] .sfs-engine-bar { opacity: 0; }
+
+.sfs-engine-text { white-space: normal; }
+
+.sfs-engine-bar {
+  height: 3px;
+  border-radius: 2px;
+  background: rgba(255, 255, 255, .1);
+  overflow: hidden;
+}
+
+.sfs-engine-bar i {
+  display: block;
+  height: 100%;
+  width: 2%;
+  border-radius: 2px;
+  background: var(--accent);
+  transition: width .3s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #sfs-engine-chip,
+  .sfs-engine-bar i { transition: none; }
+}
+
+/* 窄窗口桌面：面板只有 130px 宽，两列按钮会挤掉文字，改成一列 */
+@media (max-width: 1000px) and (pointer: fine) {
+  .component-create-controls { grid-template-columns: minmax(0, 1fr); }
+}
+
+/* 属性面板里的「已添加属性」列表 */
+.properties-modules {
+  display: grid;
+  gap: 6px;
+  margin-top: 2px;
+  padding-top: 8px;
+  border-top: 1px solid var(--edge-soft);
+}
+
+.properties-modules-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.properties-modules-heading output { color: var(--quiet); font-variant-numeric: tabular-nums; }
+
+.properties-module-list { display: grid; gap: 4px; }
+
+.properties-module-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  padding: 3px 4px 3px 8px;
+  border: 1px solid #293e51;
+  border-radius: 5px;
+  background: var(--panel-raised);
+  color: var(--ink);
+  font-size: 12px;
+}
+
+.properties-module-row:hover { border-color: #3b6788; background: #1d3143; }
+
+.properties-module-row .row-main {
+  display: flex;
+  flex: 1 1 auto;
+  align-items: baseline;
+  gap: 7px;
+  min-width: 0;
+  padding: 3px 0;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+}
+
+.properties-module-row .name { flex: none; font-weight: 600; }
+.properties-module-row .detail {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+  font-size: 11px;
+}
+
+.properties-module-row .row-remove {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: none;
+  color: var(--quiet);
+}
+
+.properties-module-row .row-remove svg { width: 13px; height: 13px; }
+.properties-module-row .row-remove:hover { border-color: #7f2f38; background: #3a1c22; color: #ffb3bb; }
+
+.properties-module-row.is-empty {
+  justify-content: center;
+  border-style: dashed;
+  color: var(--muted);
+  font-size: 11px;
+}
