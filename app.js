@@ -408,13 +408,13 @@ async function boot() {
   });
   const modulesPanel = createGameModulePanel({
     addModule(kind) {
-      const component = activeComponent();
+      const component = editingComponent();
       if (!component || Object.hasOwn(component.gameModules ?? {}, kind)) return;
       change(() => { (component.gameModules ??= {})[kind] = normalizeGameModule(kind); }, "已添加零件功能");
     },
     removeModule: removeComponentModule,
     updateModule(kind, patch) {
-      const component = activeComponent(), module = component?.gameModules?.[kind];
+      const component = editingComponent(), module = component?.gameModules?.[kind];
       if (!module) return;
       try {
         const value = normalizeGameModule(kind, { ...module, ...patch });
@@ -448,14 +448,14 @@ async function boot() {
       viewport.redraw();
     },
     clearActivation(kind, state) {
-      const module = activeComponent()?.gameModules?.[kind];
+      const module = editingComponent()?.gameModules?.[kind];
       const field = moduleActivationField(kind === "solar" && state === "open" ? "open" : "closed");
       if (!module?.[field]) return;
       activationPlacement = undefined;
       change(() => { delete module[field]; }, "已清除自定义激活区");
     },
     changeActivationMode(kind, mode) {
-      const module = activeComponent()?.gameModules?.[kind];
+      const module = editingComponent()?.gameModules?.[kind];
       if (!module || !isInteractiveModule(kind, module)) return;
       if (activationPlacement) viewport.cancel();
       change(() => { module.activationMode = mode; });
@@ -510,6 +510,10 @@ async function boot() {
 
   function currentComponent() {
     if (!multiAssemblyIds.length) return activeComponent() ?? componentForPart(activeId);
+  }
+  // 面板编辑哪个装配：选中装配就用装配，选中油箱就用它所属的那个
+  function editingComponent() {
+    return activeComponent() ?? (selection?.kind === "part" ? componentForPart(selection.id) : undefined);
   }
 
   function gameModuleTarget() {
@@ -2122,7 +2126,7 @@ async function boot() {
   }
 
   function startParachutePlacement() {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!component?.gameModules?.parachute) return;
     if (hiddenComponentIds(doc()).has(component.id)) return message("请先显示此装配零件");
     if (parachutePlacement) {
@@ -2144,7 +2148,7 @@ async function boot() {
   }
 
   function placeParachute(placement, world) {
-    const component = activeComponent(), module = component?.gameModules?.parachute;
+    const component = editingComponent(), module = component?.gameModules?.parachute;
     if (parachutePlacement !== placement || component?.id !== placement.componentId || !module) return;
     const position = toComponentLocal(component, world);
     const next = normalizeGameModule("parachute", { ...module, position });
@@ -2153,19 +2157,19 @@ async function boot() {
   }
 
   function clearParachutePosition() {
-    const module = activeComponent()?.gameModules?.parachute;
+    const module = editingComponent()?.gameModules?.parachute;
     if (!module?.position) return;
     if (parachutePlacement) viewport.cancel();
     change(() => { delete module.position; }, "降落伞使用零件顶部的默认位置");
   }
 
-  function activeParachutePosition(component = activeComponent()) {
+  function activeParachutePosition(component = editingComponent()) {
     const position = component?.gameModules?.parachute?.position;
     if (position) return toComponentWorld(component, position);
   }
 
   function showParachutePosition() {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!component || modulesPanel.selectedKind() !== "parachute" || hiddenComponentIds(doc()).has(component.id)) return;
     return activeParachutePosition(component);
   }
@@ -2175,7 +2179,7 @@ async function boot() {
   }
 
   function beginEdgePlacement(tool) {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!component || (tool === "docking" && !component.gameModules?.docking)) return;
     if (hiddenComponentIds(doc()).has(component.id)) return message("请先显示此装配零件");
     if (!component.memberIds.length) return message("请先为装配零件添加油箱或面片");
@@ -2217,7 +2221,7 @@ async function boot() {
   }
 
   function placeContourEdge(placement, edge) {
-    const component = activeComponent();
+    const component = editingComponent();
     if (edgePlacement !== placement || placement.stage !== "edge" || component?.id !== placement.componentId) return;
     if (!edge) return message("请点击选中零件上的高亮直边");
     if (edge.width < MIN_ATTACHMENT_EDGE_WIDTH - 1e-8) return message("请选择长度至少 0.05 m 的直边");
@@ -2240,21 +2244,21 @@ async function boot() {
   }
 
   function clearDockingFace() {
-    const module = activeComponent()?.gameModules?.docking;
+    const module = editingComponent()?.gameModules?.docking;
     if (!module?.face && !module?.edge) return;
     if (edgePlacement?.tool === "docking") viewport.cancel();
     change(() => { delete module.face; delete module.edge; }, "已清除对接边");
   }
 
   function activeDockingFace() {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!component?.gameModules?.docking || modulesPanel.selectedKind() !== "docking" ||
         hiddenComponentIds(doc()).has(component.id)) return;
     return resolveDockingFace(doc(), component);
   }
 
   function startSnapPlacement() {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!component) return;
     if (hiddenComponentIds(doc()).has(component.id)) return message("请先显示此装配零件");
     if (snapPlacement) {
@@ -2281,7 +2285,7 @@ async function boot() {
   }
 
   function placeAttachmentSnap(placement, world) {
-    const component = activeComponent();
+    const component = editingComponent();
     if (snapPlacement !== placement || component?.id !== placement.componentId) return;
     const properties = component.attachments ?? { snaps: [], edges: [] };
     if (properties.snaps.length >= MAX_ATTACHMENT_ITEMS) return;
@@ -2299,7 +2303,7 @@ async function boot() {
   }
 
   function selectAttachment(type, index) {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!component?.attachments?.[type === "snap" ? "snaps" : "edges"]?.[index]) return;
     if (edgePlacement?.tool === "attachment-edge" || snapPlacement) viewport.cancel();
     pickedAttachment = { componentId: component.id, type, index };
@@ -2307,7 +2311,7 @@ async function boot() {
   }
 
   function removeAttachment(type, index) {
-    const component = activeComponent();
+    const component = editingComponent();
     const properties = component?.attachments;
     const key = type === "snap" ? "snaps" : "edges";
     if (!properties?.[key]?.[index]) return;
@@ -2323,7 +2327,7 @@ async function boot() {
     }, type === "snap" ? "已移除吸附点" : "已移除连接边");
   }
 
-  function attachmentOverlay(component = activeComponent()) {
+  function attachmentOverlay(component = editingComponent()) {
     const attachments = component?.attachments;
     if (!attachments || hiddenComponentIds(doc()).has(component.id)) return { points: [], edges: [] };
     const points = attachments.snaps.map(point => toComponentWorld(component, point));
@@ -2332,14 +2336,14 @@ async function boot() {
     return { points, edges, selected };
   }
 
-  function gimbalPointIndex(component = activeComponent()) {
+  function gimbalPointIndex(component = editingComponent()) {
     const count = component?.gameModules?.engine?.gimbalPoints?.length ?? 0;
     if (!count) return;
     return pickedGimbal?.componentId === component.id ? Math.min(pickedGimbal.index, count - 1) : 0;
   }
 
   function selectGimbalPoint(index) {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!component?.gameModules?.engine?.gimbalPoints?.[index]) return;
     if (gimbalPlacement && gimbalPlacement.mode !== "pivot" && gimbalPlacement.index !== index) viewport.cancel();
     pickedGimbal = { componentId: component.id, index };
@@ -2347,7 +2351,7 @@ async function boot() {
   }
 
   function startGimbalPlacement(mode, index) {
-    const component = activeComponent(), engine = component?.gameModules?.engine;
+    const component = editingComponent(), engine = component?.gameModules?.engine;
     if (!engine || !["pivot", "exit", "members"].includes(mode)) return;
     if (hiddenComponentIds(doc()).has(component.id)) return message("请先显示此装配零件");
     const points = engine.gimbalPoints ?? [];
@@ -2413,7 +2417,7 @@ async function boot() {
   }
 
   function commitGimbalMembers() {
-    const component = activeComponent(), placement = gimbalPlacement;
+    const component = editingComponent(), placement = gimbalPlacement;
     if (placement?.mode !== "members" || component?.id !== placement.componentId) return;
     const members = { partIds: new Set(), mirroredPartIds: new Set() };
     for (const ref of placement.draft.values()) members[gimbalArtworkField(ref)].add(ref.id);
@@ -2422,14 +2426,14 @@ async function boot() {
   }
 
   function clearGimbalMembers(index) {
-    const component = activeComponent();
+    const component = editingComponent();
     if (!gimbalArtworkRefs(component?.gameModules?.engine?.gimbalPoints?.[index]).length) return;
     if (gimbalPlacement) viewport.cancel();
     saveGimbalMembers(component, index, { partIds: new Set(), mirroredPartIds: new Set() });
   }
 
   function placeGimbalPoint(placement, world) {
-    const component = activeComponent(), engine = component?.gameModules?.engine;
+    const component = editingComponent(), engine = component?.gameModules?.engine;
     if (gimbalPlacement !== placement || component?.id !== placement.componentId || !engine) return;
     const points = [...(engine.gimbalPoints ?? [])], local = toComponentLocal(component, world);
     const isPivot = placement.mode === "pivot";
@@ -2451,7 +2455,7 @@ async function boot() {
   }
 
   function removeGimbalPoint(index) {
-    const component = activeComponent(), engine = component?.gameModules?.engine;
+    const component = editingComponent(), engine = component?.gameModules?.engine;
     if (!engine?.gimbalPoints?.[index]) return;
     if (gimbalPlacement && gimbalPlacement.mode !== "pivot") viewport.cancel();
     const points = engine.gimbalPoints.filter((_, item) => item !== index);
@@ -2465,7 +2469,7 @@ async function boot() {
   }
 
   function enginePreviewState() {
-    const component = activeComponent();
+    const component = editingComponent();
     const engine = component?.gameModules?.engine;
     if (!engine || modulesPanel.selectedKind() !== "engine" || hiddenComponentIds(doc()).has(component.id)) return;
     const points = engine.gimbalPoints ?? [];
@@ -2510,13 +2514,13 @@ async function boot() {
     };
   }
 
-  function activeEngineGroup(component = activeComponent()) {
+  function activeEngineGroup(component = editingComponent()) {
     const groups = component?.gameModules?.engine?.activationGroups;
     return groups?.find(group => group.id === selectedEngineGroupId) ?? groups?.[0];
   }
 
   function updateEngineGroups(transform, description) {
-    const component = activeComponent(), engine = component?.gameModules?.engine;
+    const component = editingComponent(), engine = component?.gameModules?.engine;
     if (!engine) return;
     try {
       const activationGroups = transform(engine.activationGroups ?? []);
@@ -2533,7 +2537,7 @@ async function boot() {
   }
 
   function addEngineGroup() {
-    const engine = activeComponent()?.gameModules?.engine;
+    const engine = editingComponent()?.gameModules?.engine;
     if (!engine?.gimbalPoints?.length || (engine.activationGroups?.length ?? 0) >= MAX_ENGINE_GROUPS) return;
     viewport.cancel();
     const group = { id: createId(), name: "发动机组 " + ((engine.activationGroups?.length ?? 0) + 1),
@@ -2544,7 +2548,7 @@ async function boot() {
   }
 
   function selectEngineGroup(groupId) {
-    const group = activeComponent()?.gameModules?.engine?.activationGroups?.find(item => item.id === groupId);
+    const group = editingComponent()?.gameModules?.engine?.activationGroups?.find(item => item.id === groupId);
     if (!group) return;
     if (activationPlacement?.groupId && activationPlacement.groupId !== groupId) viewport.cancel();
     selectedEngineGroupId = groupId;
@@ -2565,7 +2569,7 @@ async function boot() {
   }
 
   function assignEnginePoint(index, groupId) {
-    if (!activeComponent()?.gameModules?.engine?.gimbalPoints?.[index]) return;
+    if (!editingComponent()?.gameModules?.engine?.gimbalPoints?.[index]) return;
     updateEngineGroups(groups => groups.map(group => {
       const pointIndices = group.pointIndices.filter(item => item !== index);
       if (group.id === groupId) pointIndices.push(index);
@@ -2597,7 +2601,7 @@ async function boot() {
   }
 
   function beginRcsZone(index) {
-    const rcs = activeComponent()?.gameModules?.rcs;
+    const rcs = editingComponent()?.gameModules?.rcs;
     const zones = rcsActivationAreas(rcs);
     if (!rcs || moduleActivationMode(rcs) !== "custom" ||
         (index == null ? zones.length >= MAX_RCS_ACTIVATION_AREAS : !zones[index])) return;
@@ -2606,7 +2610,7 @@ async function boot() {
   }
 
   function selectRcsZone(index) {
-    if (!rcsActivationAreas(activeComponent()?.gameModules?.rcs)[index]) return;
+    if (!rcsActivationAreas(editingComponent()?.gameModules?.rcs)[index]) return;
     if (activationPlacement?.kind === "rcs") viewport.cancel();
     selectedRcsZoneIndex = index;
     refresh();
@@ -3556,17 +3560,19 @@ async function boot() {
     $("properties-group").hidden = !group;
     $("properties-component").hidden = !component;
     refreshComponentModules(component);
-    attachmentPanel.render({ component, ...attachmentOverlay(component),
+    // 选中装配里的某个油箱时，也按它所属的装配来显示这两块面板
+    const panelComponent = component ?? componentForPart(activeId);
+    attachmentPanel.render({ component: panelComponent, ...attachmentOverlay(panelComponent),
       stage: snapPlacement ? "snap" : edgePlacement?.tool === "attachment-edge" ? edgePlacement.stage : undefined });
-    const family = !component ? [] : component.gameModules?.solar ? solarComponentFamily(doc(), component) : [component];
-    const modules = Object.entries(component?.gameModules ?? {}).map(([kind, module]) => ({ kind, ...module }));
-    const solarTrackCount = component?.gameModules?.solar ? scopedAnimation(doc(), family)?.tracks.length ?? 0 : 0;
-    const engineGroup = activeEngineGroup(component);
+    const family = !panelComponent ? [] : panelComponent.gameModules?.solar ? solarComponentFamily(doc(), panelComponent) : [panelComponent];
+    const modules = Object.entries(panelComponent?.gameModules ?? {}).map(([kind, module]) => ({ kind, ...module }));
+    const solarTrackCount = panelComponent?.gameModules?.solar ? scopedAnimation(doc(), family)?.tracks.length ?? 0 : 0;
+    const engineGroup = activeEngineGroup(panelComponent);
     selectedEngineZoneIndex = engineGroup?.zones.length
       ? Math.min(selectedEngineZoneIndex ?? 0, engineGroup.zones.length - 1) : undefined;
-    const rcsZoneCount = rcsActivationAreas(component?.gameModules?.rcs).length;
+    const rcsZoneCount = rcsActivationAreas(panelComponent?.gameModules?.rcs).length;
     selectedRcsZoneIndex = rcsZoneCount ? Math.min(selectedRcsZoneIndex ?? 0, rcsZoneCount - 1) : undefined;
-    modulesPanel.render({ component, modules, activationKind: activationPlacement?.kind, activationState,
+    modulesPanel.render({ component: panelComponent, modules, activationKind: activationPlacement?.kind, activationState,
       activationCaptureState: activationPlacement?.phase, solarTrackCount,
       engineGroupId: engineGroup?.id, engineZoneIndex: selectedEngineZoneIndex,
       engineGroupCapture: activationPlacement?.groupId ? activationPlacement : undefined,
@@ -4672,6 +4678,12 @@ async function boot() {
     }
   });
   window.addEventListener("blur", () => viewport.space(false));
+  // 自带的油箱是散件，没归入装配时「添加属性」「连接点与边」「导出当前装配」全用不了
+  if (doc().parts.length && !doc().components?.length) {
+    const before = history.snapshot;
+    wrapExistingParts(doc());
+    history.commit(before);
+  }
   refresh();
   await renderer.readyFor(doc());
   viewport.redraw();
