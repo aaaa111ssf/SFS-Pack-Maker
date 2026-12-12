@@ -27,21 +27,18 @@ if compressed:
     except Exception:
         pass  # 压不动就用原来的 lz4 包
 
-payload = bundle
-if envelope:
-    # 新版游戏认的是 JSON 包，里面按平台放 base64 的 bundle
-    encoded = base64.b64encode(bundle).decode('ascii')
-    payload = json.dumps({
-        'MacBuild': encoded,
-        'WindowsBuild': encoded,
-        'AndroidBuild': encoded,
-        'IOS_Build': encoded,
-        'CodeAssembly': None,
-    }, separators=(',', ':')).encode('utf-8')
+# 和桌面版一致：.pack 是 JSON 外壳，只有 AndroidBuild 有内容（其它平台留空）
+payload = json.dumps({
+    'MacBuild': None,
+    'WindowsBuild': None,
+    'AndroidBuild': base64.b64encode(bundle).decode('ascii'),
+    'IOS_Build': None,
+    'CodeAssembly': None,
+}, separators=(',', ':')).encode('utf-8')
 
 Path('/out.pack').write_bytes(payload)
 json.dumps({'tracks': tracks, 'before': bundle_before, 'bundle': len(bundle),
-            'file': len(payload), 'envelope': bool(envelope), 'compressed': len(bundle) < bundle_before})
+            'file': len(payload), 'compressed': len(bundle) < bundle_before})
 `;
 
 async function boot() {
@@ -91,7 +88,6 @@ self.onmessage = async (event) => {
     post({ type: 'progress', text: '正在生成零件包…', ratio: 0.9 });
     py.FS.writeFile('/input.json', message.payload);
     py.globals.set('compressed', message.compress !== false);
-    py.globals.set('envelope', message.envelope !== false);
     const info = py.runPython(EXPORT_PY);
     const bytes = py.FS.readFile('/out.pack');
     post({ type: 'result', id, ok: true, bytes: bytes.buffer, info }, [bytes.buffer]);

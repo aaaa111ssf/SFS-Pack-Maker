@@ -136,8 +136,7 @@
         resolve: (result) => { clearTimeout(timer); resolve(result); },
       });
       const compress = document.getElementById('mod-pack-compress')?.checked !== false;
-      const envelope = document.getElementById('mod-pack-legacy')?.checked !== true;
-      worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress, envelope });
+      worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress });
     });
   }
 
@@ -170,8 +169,6 @@
     if (!size) return '';
     const parts = [Math.round(size / 1024) + ' KB'];
     if (data?.compressed) parts.push('已压缩');
-    if (data?.envelope) parts.push('新版格式');
-    else parts.push('旧版格式');
     return parts.join(' · ');
   }
 
