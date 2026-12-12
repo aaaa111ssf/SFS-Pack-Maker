@@ -136,7 +136,8 @@
         resolve: (result) => { clearTimeout(timer); resolve(result); },
       });
       const compress = document.getElementById('mod-pack-compress')?.checked !== false;
-      worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress });
+      const envelope = document.getElementById('mod-pack-legacy')?.checked !== true;
+      worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress, envelope });
     });
   }
 
@@ -159,19 +160,19 @@
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   }
 
-  // 算一下压缩省了多少，给用户一个交代
+  // 报一下最终体积和做了什么处理
   function sizeDetail(info, fallbackSize) {
     let data = info;
     if (typeof info === 'string') {
       try { data = JSON.parse(info); } catch { data = null; }
     }
-    const after = data?.after ?? fallbackSize;
-    const before = data?.before;
-    if (!after) return '';
-    const kb = (bytes) => Math.round(bytes / 1024) + ' KB';
-    if (!before || before <= after) return kb(after);
-    const saved = Math.round((1 - after / before) * 100);
-    return kb(after) + '（省 ' + saved + '%）';
+    const size = data?.file ?? fallbackSize;
+    if (!size) return '';
+    const parts = [Math.round(size / 1024) + ' KB'];
+    if (data?.compressed) parts.push('已压缩');
+    if (data?.envelope) parts.push('新版格式');
+    else parts.push('旧版格式');
+    return parts.join(' · ');
   }
 
   // 导出结果回写到对话框状态栏

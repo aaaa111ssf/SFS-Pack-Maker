@@ -9,26 +9,39 @@ const progress = (text, ratio) => post({ type: 'progress', text, ratio });
 // 导出脚本：把 JSON 喂给 build_pack，产出 .pack
 // compressed=true 时把 lz4 的包体重压成 lzma（体积约小一半，画质不变）
 const EXPORT_PY = `
-import json
+import json, base64
 from pathlib import Path
 from export_assembly import build_pack
 
 data = json.loads(Path('/input.json').read_text(encoding='utf-8'))
-payload, tracks = build_pack(data, Path('/vendor/template.pack'))
-before = len(payload)
+bundle, tracks = build_pack(data, Path('/vendor/template.pack'))
+bundle_before = len(bundle)
 
 if compressed:
     try:
         import UnityPy
-        bundle = next(f for f in UnityPy.load(payload).files.values() if hasattr(f, 'files'))
-        packed = bundle.save(packer='lzma')
-        if packed and len(packed) < before:
-            payload = packed
+        pack_file = next(f for f in UnityPy.load(bundle).files.values() if hasattr(f, 'files'))
+        packed = pack_file.save(packer='lzma')
+        if packed and len(packed) < bundle_before:
+            bundle = packed
     except Exception:
         pass  # 压不动就用原来的 lz4 包
 
+payload = bundle
+if envelope:
+    # 新版游戏认的是 JSON 包，里面按平台放 base64 的 bundle
+    encoded = base64.b64encode(bundle).decode('ascii')
+    payload = json.dumps({
+        'MacBuild': encoded,
+        'WindowsBuild': encoded,
+        'AndroidBuild': encoded,
+        'IOS_Build': encoded,
+        'CodeAssembly': None,
+    }, separators=(',', ':')).encode('utf-8')
+
 Path('/out.pack').write_bytes(payload)
-json.dumps({'tracks': tracks, 'before': before, 'after': len(payload)})
+json.dumps({'tracks': tracks, 'before': bundle_before, 'bundle': len(bundle),
+            'file': len(payload), 'envelope': bool(envelope), 'compressed': len(bundle) < bundle_before})
 `;
 
 async function boot() {
@@ -78,6 +91,7 @@ self.onmessage = async (event) => {
     post({ type: 'progress', text: '正在生成零件包…', ratio: 0.9 });
     py.FS.writeFile('/input.json', message.payload);
     py.globals.set('compressed', message.compress !== false);
+    py.globals.set('envelope', message.envelope !== false);
     const info = py.runPython(EXPORT_PY);
     const bytes = py.FS.readFile('/out.pack');
     post({ type: 'result', id, ok: true, bytes: bytes.buffer, info }, [bytes.buffer]);

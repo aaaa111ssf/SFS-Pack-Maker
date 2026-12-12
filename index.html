@@ -21,6 +21,7 @@
   <link rel="stylesheet" href="blueprint-art-dialog.css">
   <link rel="stylesheet" href="web.css">
   <link rel="stylesheet" href="mobile.css">
+  <script src="compat.js"></script>
   <script src="web-bridge.js"></script>
   <script src="mobile-shell.js"></script>
   <script type="module" src="app.js"></script>
@@ -918,6 +919,7 @@
       </select>
       <p id="mod-pack-scope-note"></p>
       <label class="check-field mod-pack-compress"><input id="mod-pack-compress" type="checkbox" checked><span>压缩包体（体积约小一半，画质不变；读不出来就取消勾选）</span></label>
+      <label class="check-field mod-pack-legacy"><input id="mod-pack-legacy" type="checkbox"><span>旧版格式（裸 bundle，只有 SFS 1.5 桌面版需要勾）</span></label>
       <p id="mod-pack-status" class="bp-adb-status" role="status" hidden></p>
     </div>
     <footer class="bp-adb-actions">

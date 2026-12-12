@@ -157,3 +157,27 @@
   color: var(--muted);
   font-size: 11px;
 }
+
+/* 老浏览器没有 <dialog>：用 open 属性模拟模态 */
+body.sfs-dialog-open::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: #0a1422c9;
+}
+
+body.sfs-dialog-open dialog[open] {
+  position: fixed;
+  inset: 0;
+  z-index: 901;
+  margin: auto;
+  max-height: calc(100vh - 24px);
+  overflow: auto;
+}
+
+/* 微信等浏览器会自动放大字体，撑破按钮导致文字被裁 */
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
