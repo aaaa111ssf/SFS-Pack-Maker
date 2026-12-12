@@ -1,7 +1,8 @@
 // 离线缓存：第二次打开几乎不用再下载 14MB 运行时
-const VERSION = 'sfs-web-1';
+const VERSION = 'sfs-web-2';
 const SHELL = './';
-const IMMUTABLE = [/\/pyodide\//, /\/icons\//, /vendor\.zip$/];
+// vendor.zip 会随代码更新，不能当永久不可变缓存；只缓存 pyodide/图标
+const IMMUTABLE = [/\/pyodide\//, /\/icons\//];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(caches.open(VERSION).then((cache) => cache.addAll([SHELL, './manifest.webmanifest']))
@@ -53,6 +54,20 @@ self.addEventListener('fetch', (event) => {
         return fresh;
       } catch {
         return (await caches.match(request)) || (await caches.match(SHELL));
+      }
+    })());
+    return;
+  }
+
+  // vendor.zip 含导出器代码，必须网络优先，否则旧缓存会用老代码报错
+  if (/vendor\.zip$/.test(url.pathname)) {
+    event.respondWith((async () => {
+      try {
+        const fresh = await fetch(request);
+        if (fresh.ok) (await caches.open(VERSION)).put(request, fresh.clone());
+        return fresh;
+      } catch {
+        return (await caches.match(request)) || await fetch(request);
       }
     })());
     return;
