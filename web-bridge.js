@@ -144,7 +144,9 @@
         if (value) info[key] = value.slice(0, 200);
       }
       if (Object.keys(info).length) payload.meta = info;
-      worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress });
+      const platforms = [...document.querySelectorAll('#mod-pack-platforms input:checked')].map(input => input.value);
+      worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress,
+        platforms: platforms.length ? platforms : ['android'] });
     });
   }
 
@@ -176,6 +178,7 @@
     const size = data?.file ?? fallbackSize;
     if (!size) return '';
     const parts = [Math.round(size / 1024) + ' KB'];
+    if (data?.platforms?.length > 1) parts.push(data.platforms.length + ' 平台');
     if (data?.compressed) parts.push('已压缩');
     return parts.join(' · ');
   }

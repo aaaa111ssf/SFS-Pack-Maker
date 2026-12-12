@@ -14,35 +14,48 @@ from pathlib import Path
 from export_assembly import build_pack
 
 data = json.loads(Path('/input.json').read_text(encoding='utf-8'))
-bundle, tracks = build_pack(data, Path('/vendor/template.pack'))
-bundle_before = len(bundle)
+platforms = json.loads(platforms_json)
+bundle_before, tracks, packed = 0, 0, False
+result = {}
 
-# 模板是 Unity 6000.2 打包的，游戏是 6000.1.17f1：等长改掉版本串，免得被当成"更新版本"拒载
-if b'6000.2.10f1' in bundle:
-    bundle = bundle.replace(b'6000.2.10f1', b'6000.1.17f1', 1)
+# 平台 → 模板 + JSON 键；Android 沿用已验证的模板
+TEMPLATES = {
+    'android': ('AndroidBuild', '/vendor/template.pack'),
+    'win': ('WindowsBuild', '/vendor/native_assets/template-win.pack'),
+    'ios': ('IOS_Build', '/vendor/native_assets/template-ios.pack'),
+    'mac': ('MacBuild', '/vendor/native_assets/template-mac.pack'),
+}
+for platform in platforms:
+    key, template = TEMPLATES[platform]
+    bundle, count = build_pack(data, Path(template))
+    bundle_before = len(bundle)
+    tracks = count
+    # 游戏是 6000.1.17f1，模板版本更新时等长改回去
+    if b'6000.2.10f1' in bundle:
+        bundle = bundle.replace(b'6000.2.10f1', b'6000.1.17f1')
+    if compressed:
+        try:
+            import UnityPy
+            pack_file = next(f for f in UnityPy.load(bundle).files.values() if hasattr(f, 'files'))
+            smaller = pack_file.save(packer='lzma')
+            if smaller and len(smaller) < bundle_before:
+                bundle = smaller
+                packed = True
+        except Exception:
+            pass
+    result[key] = base64.b64encode(bundle).decode('ascii')
 
-if compressed:
-    try:
-        import UnityPy
-        pack_file = next(f for f in UnityPy.load(bundle).files.values() if hasattr(f, 'files'))
-        packed = pack_file.save(packer='lzma')
-        if packed and len(packed) < bundle_before:
-            bundle = packed
-    except Exception:
-        pass  # 压不动就用原来的 lz4 包
-
-# 和桌面版一致：.pack 是 JSON 外壳，只有 AndroidBuild 有内容（其它平台留空）
 payload = json.dumps({
-    'MacBuild': None,
-    'WindowsBuild': None,
-    'AndroidBuild': base64.b64encode(bundle).decode('ascii'),
-    'IOS_Build': None,
+    'MacBuild': result.get('MacBuild'),
+    'WindowsBuild': result.get('WindowsBuild'),
+    'AndroidBuild': result.get('AndroidBuild'),
+    'IOS_Build': result.get('IOS_Build'),
     'CodeAssembly': None,
 }, separators=(',', ':')).encode('utf-8')
 
 Path('/out.pack').write_bytes(payload)
-json.dumps({'tracks': tracks, 'before': bundle_before, 'bundle': len(bundle),
-            'file': len(payload), 'compressed': len(bundle) < bundle_before})
+json.dumps({'before': bundle_before, 'bundle': bundle_before, 'file': len(payload),
+            'compressed': packed, 'platforms': platforms})
 `;
 
 async function boot() {
@@ -92,6 +105,8 @@ self.onmessage = async (event) => {
     post({ type: 'progress', text: '正在生成零件包…', ratio: 0.9 });
     py.FS.writeFile('/input.json', message.payload);
     py.globals.set('compressed', message.compress !== false);
+    const platforms = Array.isArray(message.platforms) && message.platforms.length ? message.platforms : ['android'];
+    py.globals.set('platforms_json', JSON.stringify(platforms));
     const info = py.runPython(EXPORT_PY);
     const bytes = py.FS.readFile('/out.pack');
     post({ type: 'result', id, ok: true, bytes: bytes.buffer, info }, [bytes.buffer]);
