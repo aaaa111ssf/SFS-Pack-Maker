@@ -383,3 +383,8 @@ html, body {
   body.sfs-drawer-left #sfs-fit,
   body.sfs-drawer-right #sfs-fit { display: none; }
 }
+
+/* 两个抽屉同时开时，✕ 会挤在中间，收起来交给底部按钮 */
+@media (max-width: 760px), (pointer: coarse) {
+  body.sfs-drawer-left.sfs-drawer-right .sfs-drawer-close { display: none; }
+}

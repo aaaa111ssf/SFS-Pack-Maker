@@ -1401,6 +1401,8 @@ function normalizePart(raw, catalog, getId) {
   return setPipeShape({
     id, name: label(raw.name, raw.kind === "fairing" ? "整流罩" : "未命名零件"),
     ...(typeof raw.description === "string" && raw.description.trim() ? { description: raw.description.trim().slice(0, 200) } : {}),
+    ...(Number.isFinite(raw.mass) && raw.mass > 0 ? { mass: raw.mass } : {}),
+    ...(Number.isFinite(raw.density) && raw.density > 0 ? { density: raw.density } : {}),
     x: number(raw.x ?? 0, -LIMIT, LIMIT), y: number(raw.y ?? 0, -LIMIT, LIMIT),
     rotation: number(raw.rotation ?? 0, -360, 360), profile, material, decals,
     ...(raw.kind === "fairing" ? { kind: "fairing" } : {}),

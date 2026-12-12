@@ -2,7 +2,7 @@ import { DEFAULT_FLAME_SCALE, DEFAULT_FLAME_STYLE, DEFAULT_GIMBAL_ANGLE, FLAME_S
   MAX_GIMBAL_ANGLE, MAX_GIMBAL_POINTS, MIN_FLAME_SCALE, MODULE_EXHAUST_LIMIT, MODULE_POSITION_RANGE,
   MODULE_SIZE_RANGE, ENGINE_GROUP_COLORS, MAX_ENGINE_GROUPS, MAX_ENGINE_GROUP_ZONES, gameModuleDefinitions,
   isInteractiveModule, MAX_RCS_ACTIVATION_AREAS, moduleActivationField, moduleActivationMode,
-  rcsActivationAreas, FLAME_TEXTURES, MAX_FLAME_LAYERS, DEFAULT_FLAME_LAYER } from "./game-modules.js";
+  rcsActivationAreas, FLAME_TEXTURES, FLAME_PRESETS, MAX_FLAME_LAYERS, DEFAULT_FLAME_LAYER } from "./game-modules.js";
 
 export const moduleKinds = {
   heatShield: { label: "隔热罩", fields: [["tolerance", "耐热等级"]] },
@@ -121,8 +121,14 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     const module = selectedModule();
     if (module?.kind !== "engine") return;
     const style = flameStyle.value;
+    if (FLAME_PRESETS[style]) {
+      // 预设：直接铺一套图层，之后还能自己微调
+      updateModule("engine", { flame: { ...module.flame, style: "custom",
+        layers: FLAME_PRESETS[style].layers.map((layer) => ({ ...layer })) } });
+      return;
+    }
     const layers = flameLayersOf(module);
-    updateModule("engine", { flame: { ...module.flame, style,
+    updateModule("engine", { flame: { ...module.flame, style, preset: undefined,
       layers: style === "custom" && !layers.length ? [{ ...DEFAULT_FLAME_LAYER }] : layers } });
   };
   flameLayerAdd.onclick = () => {
@@ -662,7 +668,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
   function writeFlameLayers(layers) {
     const module = selectedModule();
     if (module?.kind !== "engine") return;
-    updateModule("engine", { flame: { ...module.flame, style: "custom", layers } });
+    updateModule("engine", { flame: { ...module.flame, style: "custom", preset: undefined, layers } });
   }
 
   function flameLayerRow(module, layer, index, total) {
@@ -808,7 +814,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
   }
 
   function refreshFlameLayers(module) {
-    const custom = (module?.flame?.style ?? "") === "custom";
+    const custom = (module?.flame?.style ?? "") === "custom" || Boolean(module?.flame?.preset);
     flameLayers.hidden = !custom;
     if (!custom) return;
     const layers = flameLayersOf(module);
@@ -823,7 +829,8 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     if (flame.hidden) return;
 
     const settings = module.flame;
-    flameStyle.value = settings?.style ?? DEFAULT_FLAME_STYLE;
+    flameStyle.value = settings?.preset && FLAME_PRESETS[settings.preset] ? settings.preset
+      : settings?.style ?? DEFAULT_FLAME_STYLE;
     refreshFlameLayers(module);
     for (const [key, control] of flameScales) {
       if (document.activeElement !== control) control.value = settings?.[key] ?? DEFAULT_FLAME_SCALE;

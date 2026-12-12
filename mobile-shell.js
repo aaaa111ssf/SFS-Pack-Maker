@@ -34,8 +34,11 @@
   }
 
   function applyWidths() {
+    const both = isOpen('left') && isOpen('right');
     for (const side of SIDES) {
-      const width = clampWidth(widths[side] || defaultWidth());
+      const base = clampWidth(widths[side] || defaultWidth());
+      // 两个抽屉同时开时各自收窄，别把画布全占了
+      const width = both ? Math.min(base, window.innerWidth * 0.44) : base;
       document.body.style.setProperty('--sfs-' + side + '-w', Math.round(width) + 'px');
     }
   }
@@ -66,8 +69,8 @@
 
   function toggle(side) {
     const open = !isOpen(side);
-    document.body.classList.remove('sfs-drawer-left', 'sfs-drawer-right');
-    if (open) document.body.classList.add('sfs-drawer-' + side);
+    document.body.classList.toggle('sfs-drawer-' + side, open);
+    applyWidths();
     syncButtons();
   }
 
@@ -252,6 +255,24 @@
     buildClose('left');
     buildClose('right');
     buildHint();
+    // 快速双击抽屉空白处也能收起（手机上 dblclick 不一定触发，自己数两下）
+    for (const side of SIDES) {
+      const drawer = document.querySelector(side === 'left' ? '.tree-sidebar' : '.inspector');
+      if (!drawer) continue;
+      let last = { time: 0, x: 0, y: 0 };
+      drawer.addEventListener('pointerdown', (event) => {
+        if (event.target.closest('input, select, textarea, button, a, label')) return;
+        const now = event.timeStamp;
+        if (now - last.time < 320 && Math.hypot(event.clientX - last.x, event.clientY - last.y) < 36) {
+          last.time = 0;
+          close();
+          return;
+        }
+        last = { time: now, x: event.clientX, y: event.clientY };
+      }, true);
+    }
+    // 画布上开始放置类操作时自动收起抽屉，腾出画布
+    window.addEventListener('sfs-close-drawers', close);
     document.addEventListener('pointerdown', onOutsidePointer, true);
     document.addEventListener('keydown', (event) => {
       if (event.key === 'Escape') close();
@@ -263,6 +284,7 @@
   function destroy() {
     close();
     document.removeEventListener('pointerdown', onOutsidePointer, true);
+    window.removeEventListener('sfs-close-drawers', close);
     dock?.remove();
     hint?.remove();
     document.getElementById('sfs-fit')?.remove();

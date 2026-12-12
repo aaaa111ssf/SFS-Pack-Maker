@@ -531,6 +531,16 @@ async function boot() {
     }, "已移除零件功能");
   }
 
+  // 质量/密度：优先装配成员里填过的值
+  function partMassDensity(component, project) {
+    const members = new Set(component.memberIds ?? []);
+    const part = project.parts.find(item => members.has(item.id) && (item.mass || item.density));
+    const result = {};
+    if (part?.mass > 0) result.mass = part.mass;
+    if (part?.density > 0) result.density = part.density;
+    return result;
+  }
+
   // 导出用的简介：优先装配自己的，其次成员油箱填的
   function componentDescription(component, project) {
     if (component.description) return component.description;
@@ -1380,7 +1390,8 @@ async function boot() {
         contact.deployAt = track.keys[track.keys.indexOf(motionKey) + 1].t;
       }
     }
-    return { id: component.id, name: project.name, description: componentDescription(component, project), ...art, systems, activation,
+    return { id: component.id, name: project.name, description: componentDescription(component, project),
+      ...partMassDensity(component, project), ...art, systems, activation,
         ...(gantry && art.foregroundArtwork ? { foregroundSort: RECOVERY_GANTRY_SORT } : {}),
         ...(bodySort === undefined ? {} : { bodySort }),
         ...geometry,
@@ -1863,6 +1874,12 @@ async function boot() {
     if (["part", "group", "component"].includes(selection?.kind) && item) {
       const kind = selection.kind;
       if (document.activeElement !== $(kind + "-name")) $(kind + "-name").value = item.name;
+      if (kind === "part") {
+        for (const key of ["mass", "density"]) {
+          const control = $("part-" + key);
+          if (control && document.activeElement !== control) control.value = item[key] ?? "";
+        }
+      }
       const summaryField = $(kind + "-description");
       if (summaryField && document.activeElement !== summaryField) summaryField.value = item.description ?? "";
       for (const field of ["x", "y", "rotation"]) $(kind + "-" + field).value = item[field];
@@ -2135,6 +2152,7 @@ async function boot() {
   }
 
   function startParachutePlacement() {
+    closeMobileDrawers();
     const component = editingComponent();
     if (!component?.gameModules?.parachute) return;
     if (hiddenComponentIds(doc()).has(component.id)) return message("请先显示此装配零件");
@@ -2184,6 +2202,7 @@ async function boot() {
   }
 
   function startDockingPlacement() {
+    closeMobileDrawers();
     beginEdgePlacement("docking");
   }
 
@@ -2266,9 +2285,14 @@ async function boot() {
     return resolveDockingFace(doc(), component);
   }
 
+  function closeMobileDrawers() {
+    window.dispatchEvent(new CustomEvent("sfs-close-drawers"));
+  }
+
   function startSnapPlacement() {
     const component = editingComponent();
     if (!component) return;
+    closeMobileDrawers();
     if (hiddenComponentIds(doc()).has(component.id)) return message("请先显示此装配零件");
     if (snapPlacement) {
       viewport.cancel();
@@ -2596,6 +2620,7 @@ async function boot() {
   }
 
   function beginEngineZone(groupId, index) {
+    closeMobileDrawers();
     const group = activeEngineGroup();
     if (group?.id !== groupId || (index == null ? group.zones.length >= MAX_ENGINE_GROUP_ZONES : !group.zones[index])) return;
     selectedEngineZoneIndex = index;
@@ -2611,6 +2636,7 @@ async function boot() {
   }
 
   function beginRcsZone(index) {
+    closeMobileDrawers();
     const rcs = editingComponent()?.gameModules?.rcs;
     const zones = rcsActivationAreas(rcs);
     if (!rcs || moduleActivationMode(rcs) !== "custom" ||
@@ -2643,6 +2669,7 @@ async function boot() {
   }
 
   function startActivation(kind, state = "closed", groupId, zoneIndex) {
+    closeMobileDrawers();
     const component = activeComponent();
     const module = component?.gameModules?.[kind];
     if (!module || !isInteractiveModule(kind, module)) return;
@@ -3540,17 +3567,19 @@ async function boot() {
       selectedEngineGroupId = selectedEngineZoneIndex = undefined;
       selectedRcsZoneIndex = undefined;
     }
-    if (activationPlacement && (activationPlacement.componentId !== component?.id ||
-        !component.gameModules?.[activationPlacement.kind] || component.hidden ||
-        !isInteractiveModule(activationPlacement.kind, component.gameModules[activationPlacement.kind]))) cancelActivation();
-    if (gimbalPlacement && (gimbalPlacement.componentId !== component?.id ||
-        !component.gameModules?.engine || component.hidden)) cancelGimbalPlacement();
-    if (edgePlacement && (edgePlacement.componentId !== component?.id || component.hidden ||
-        (edgePlacement.tool === "docking" && !component.gameModules?.docking) ||
+    // 放置类操作认「所属装配」：只选中油箱时也要能继续放置
+    const placement = editingComponent();
+    if (activationPlacement && (activationPlacement.componentId !== placement?.id ||
+        !placement.gameModules?.[activationPlacement.kind] || placement.hidden ||
+        !isInteractiveModule(activationPlacement.kind, placement.gameModules[activationPlacement.kind]))) cancelActivation();
+    if (gimbalPlacement && (gimbalPlacement.componentId !== placement?.id ||
+        !placement.gameModules?.engine || placement.hidden)) cancelGimbalPlacement();
+    if (edgePlacement && (edgePlacement.componentId !== placement?.id || placement.hidden ||
+        (edgePlacement.tool === "docking" && !placement.gameModules?.docking) ||
         (edgePlacement.stage === "edge" && !edgeTargetPart()))) cancelEdgePlacement();
-    if (snapPlacement && (snapPlacement.componentId !== component?.id || component.hidden)) cancelSnapPlacement();
-    if (parachutePlacement && (parachutePlacement.componentId !== component?.id ||
-        !component.gameModules?.parachute || component.hidden)) cancelParachutePlacement();
+    if (snapPlacement && (snapPlacement.componentId !== placement?.id || placement.hidden)) cancelSnapPlacement();
+    if (parachutePlacement && (parachutePlacement.componentId !== placement?.id ||
+        !placement.gameModules?.parachute || placement.hidden)) cancelParachutePlacement();
     const multiple = selection?.kind === "multiple";
     const editingPart = Boolean(tank && !group && !multiple);
     const pickedIds = selectedPartIds();
@@ -4276,6 +4305,16 @@ async function boot() {
     const tank = activePart();
     if (tank) change(() => { tank.description = e.target.value.trim().slice(0, 200); });
   };
+  for (const key of ["mass", "density"]) {
+    $("part-" + key).onchange = (e) => {
+      const tank = activePart(), value = e.target.valueAsNumber;
+      if (!tank) return;
+      change(() => {
+        if (Number.isFinite(value) && value > 0) tank[key] = value;
+        else delete tank[key];
+      });
+    };
+  }
   function rotatePart(tank, angle) {
     change(() => { tank.rotation = tidy(Math.abs(angle) <= 360 ? angle : angle % 360); });
   }

@@ -36,17 +36,54 @@ export const rcsActivationAreas = module => module?.activationAreas ?? (module?.
 export const ENGINE_GROUP_COLORS = ["#f47777", "#a6dc6d", "#84c6ed", "#f4ca75", "#caabff", "#69d8bc"];
 export const DEFAULT_GIMBAL_ANGLE = 5;
 export const MAX_GIMBAL_ANGLE = 30;
-export const FLAME_STYLES = { frontier: "Frontier 尾焰", valiant: "Valiant 尾焰", vacuum: "真空膨胀尾焰", custom: "自定义图层" };
+export const FLAME_PRESETS = {
+  preset_stock: { label: "原版白蓝三层", layers: [
+    { texture: "flame16_full", color: "#fffaf2", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_sharp", color: "#3b8fff", alpha: .32, width: .95, length: .85, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_half", color: "#ff7878", alpha: .25, width: .8, length: 1.7, offsetX: 0, offsetY: 0 },
+  ] },
+  preset_orange: { label: "橙色尾焰", layers: [
+    { texture: "flame16_full", color: "#ffe2b0", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_glow", color: "#ff8a1f", alpha: .38, width: 1.05, length: .95, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_half", color: "#ff5a1a", alpha: .22, width: .85, length: 1.6, offsetX: 0, offsetY: 0 },
+  ] },
+  preset_green: { label: "绿色尾焰", layers: [
+    { texture: "flame16_full", color: "#eaffe6", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_sharp", color: "#2bd96b", alpha: .34, width: 1, length: .9, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_half", color: "#0fa14a", alpha: .2, width: .85, length: 1.5, offsetX: 0, offsetY: 0 },
+  ] },
+  preset_violet: { label: "紫色尾焰", layers: [
+    { texture: "flame16_full", color: "#f4e8ff", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_glow", color: "#8a4bff", alpha: .36, width: 1, length: .92, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_half", color: "#c04bff", alpha: .2, width: .8, length: 1.6, offsetX: 0, offsetY: 0 },
+  ] },
+  preset_blue: { label: "蓝色长焰", layers: [
+    { texture: "flame16_full", color: "#ffffff", alpha: 1, width: .9, length: 1.15, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_sharp", color: "#3aa0ff", alpha: .4, width: .9, length: 1, offsetX: 0, offsetY: 0 },
+    { texture: "flame16_rcs", color: "#1e6bff", alpha: .18, width: .7, length: 2, offsetX: 0, offsetY: 0 },
+  ] },
+};
+
+const presetStyles = Object.fromEntries(Object.entries(FLAME_PRESETS).map(([id, item]) => [id, item.label]));
+export const FLAME_STYLES = { frontier: "Frontier 尾焰", valiant: "Valiant 尾焰", vacuum: "真空膨胀尾焰",
+  ...presetStyles, custom: "自定义图层" };
 
 // 自定义尾焰可用的贴图（前三张来自 1.6 原版，最后一项是用户自己上传）
 export const FLAME_TEXTURES = {
-  exaust_sharp_2: "Exaust Sharp 2（火焰主体）",
-  exaust_sharp_0: "Exaust Sharp 0（外焰辉光）",
-  engine_exaust_half: "Engine Exaust Half（尾迹）",
+  flame16_full: "1.6 火焰 Engine_Exaust",
+  flame16_half: "1.6 尾迹 Exaust Half",
+  flame16_sharp: "锐焰 Exaust Sharp",
+  flame16_glow: "辉光 Glow",
+  flame16_rcs: "RCS 喷流",
+  flame16_smoke: "烟雾 Smoke",
+  flame16_noise: "噪声 noise",
+  exaust_sharp_2: "Exaust Sharp 2（旧切片）",
+  exaust_sharp_0: "Exaust Sharp 0（旧切片）",
+  engine_exaust_half: "Engine Exaust Half（旧切片）",
   custom: "自定义 PNG",
 };
 export const MAX_FLAME_LAYERS = 8;
-export const DEFAULT_FLAME_LAYER = { texture: "exaust_sharp_2", color: "#ffffff", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 };
+export const DEFAULT_FLAME_LAYER = { texture: "flame16_full", color: "#ffffff", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 };
 export const DEFAULT_FLAME_STYLE = "frontier";
 export const DEFAULT_FLAME_SCALE = 1;
 export const MIN_FLAME_SCALE = .1;
@@ -197,6 +234,11 @@ function normalizeEngineSettings(raw, module) {
       throw new Error("尾焰参数格式无效");
     }
     let { style = DEFAULT_FLAME_STYLE } = raw.flame;
+    let preset;
+    if (Object.hasOwn(FLAME_PRESETS, style)) {
+      preset = style;
+      style = "custom";
+    }
     const { widthScale = DEFAULT_FLAME_SCALE, lengthScale = DEFAULT_FLAME_SCALE } = raw.flame;
     // 老项目里的 1.6 预设已经移除，转成自定义图层，别让旧工程打不开
     let legacyLayers;
@@ -214,10 +256,11 @@ function normalizeEngineSettings(raw, module) {
     }
     module.flame = { style, widthScale, lengthScale };
     if (style === "custom") {
-      const layers = raw.flame.layers ?? legacyLayers;
+      const layers = raw.flame.layers ?? FLAME_PRESETS[preset]?.layers ?? legacyLayers;
       if (!Array.isArray(layers) || !layers.length) throw new Error("自定义尾焰至少要有一个图层");
       if (layers.length > MAX_FLAME_LAYERS) throw new Error("自定义尾焰图层太多");
       module.flame.layers = layers.map((layer, index) => normalizeFlameLayer(layer, index));
+      if (preset) module.flame.preset = preset;
     }
   }
 }
@@ -281,7 +324,7 @@ function normalizeEngineActivationGroups(raw, pointCount) {
 function normalizeFlameLayer(layer, index) {
   if (!layer || typeof layer !== "object") throw new Error("尾焰图层格式无效");
   const texture = typeof layer.texture === "string" && Object.hasOwn(FLAME_TEXTURES, layer.texture)
-    ? layer.texture : "exaust_sharp_2";
+    ? layer.texture : "flame16_full";
   const color = typeof layer.color === "string" && /^#[0-9a-f]{6}$/i.test(layer.color) ? layer.color : "#ffffff";
   const alpha = Number.isFinite(layer.alpha) ? Math.min(1, Math.max(0, layer.alpha)) : 1;
   const width = Number.isFinite(layer.width) ? Math.min(5, Math.max(.1, layer.width)) : 1;

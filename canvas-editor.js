@@ -890,7 +890,7 @@ export function createViewport(canvas, renderer, editor) {
     if (!image) {
       image = new Image();
       image.addEventListener("load", redraw, { once: true });
-      image.src = layer.data || ("./assets/engine-flames/" + (layer.texture || "exaust_sharp_2") + ".png");
+      image.src = layer.data || ("./assets/engine-flames/" + (layer.texture || "flame16_full") + ".png");
       flameImages.set(key, image);
     }
     return image;
