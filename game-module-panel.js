@@ -7,6 +7,10 @@ import { DEFAULT_FLAME_SCALE, DEFAULT_FLAME_STYLE, DEFAULT_GIMBAL_ANGLE, FLAME_S
 export const moduleKinds = {
   heatShield: { label: "隔热罩", fields: [["tolerance", "耐热等级"]] },
   control: { label: "控制模块", fields: [["torque", "扭矩", "kN"]] },
+  wheel: { label: "轮子", fields: [["power", "功率"], ["traction", "抓地力"],
+    ["maxAngularVelocity", "最高角速度"], ["wheelSize", "轮子大小"]] },
+  booster: { label: "固体助推器", fields: [["thrust", "推力", "t"], ["isp", "比冲", "s"],
+    ["wetMass", "装药总质量", "t"], ["dryMassPercent", "干重比例", "%"]] },
   solar: { label: "太阳能板", fields: [] },
   engine: { label: "发动机", fields: [["thrust", "推力", "t"], ["isp", "比冲", "s"]],
     point: ["mount", "安装点"], width: ["mountWidth", "安装宽度"] },
