@@ -795,8 +795,8 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
       const input = document.createElement("input");
       input.type = "number";
       input.step = "0.1";
-      input.min = "0.1";
-      input.max = "5";
+      input.min = "0.01";
+      input.max = "50";
       input.value = String(value ?? 1);
       input.onchange = () => patch({ [key]: input.valueAsNumber });
       field.append(caption, input);

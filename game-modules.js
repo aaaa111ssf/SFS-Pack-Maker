@@ -86,8 +86,8 @@ export const MAX_FLAME_LAYERS = 8;
 export const DEFAULT_FLAME_LAYER = { texture: "flame16_full", color: "#ffffff", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 };
 export const DEFAULT_FLAME_STYLE = "frontier";
 export const DEFAULT_FLAME_SCALE = 1;
-export const MIN_FLAME_SCALE = .1;
-export const MAX_FLAME_SCALE = 5;
+export const MIN_FLAME_SCALE = .01;
+export const MAX_FLAME_SCALE = 50;
 export const MAX_ATTACHMENT_ITEMS = 128;
 export const MIN_ATTACHMENT_EDGE_WIDTH = .05;
 export const MIN_ATTACHMENT_SNAP_SPACING = .05;
@@ -327,8 +327,8 @@ function normalizeFlameLayer(layer, index) {
     ? layer.texture : "flame16_full";
   const color = typeof layer.color === "string" && /^#[0-9a-f]{6}$/i.test(layer.color) ? layer.color : "#ffffff";
   const alpha = Number.isFinite(layer.alpha) ? Math.min(1, Math.max(0, layer.alpha)) : 1;
-  const width = Number.isFinite(layer.width) ? Math.min(5, Math.max(.1, layer.width)) : 1;
-  const length = Number.isFinite(layer.length) ? Math.min(5, Math.max(.1, layer.length)) : 1;
+  const width = Number.isFinite(layer.width) ? Math.min(50, Math.max(.01, layer.width)) : 1;
+  const length = Number.isFinite(layer.length) ? Math.min(50, Math.max(.01, layer.length)) : 1;
   const offset = (value) => Number.isFinite(value) ? Math.min(2, Math.max(-2, value)) : 0;
   const data = texture === "custom" && typeof layer.data === "string" && layer.data.startsWith("data:image/")
     ? layer.data : undefined;
