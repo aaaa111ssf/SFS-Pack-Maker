@@ -1882,10 +1882,6 @@ async function boot() {
     if (["part", "group", "component"].includes(selection?.kind) && item) {
       const kind = selection.kind;
       if (document.activeElement !== $(kind + "-name")) $(kind + "-name").value = item.name;
-      if (kind === "component") {
-        const cost = $("component-cost");
-        if (cost && document.activeElement !== cost) cost.value = item.cost ?? "";
-      }
       if (kind === "part") {
         const noCollision = $("part-nocollision");
         if (noCollision) noCollision.checked = item.noCollision === true;
@@ -4207,14 +4203,6 @@ async function boot() {
     const files = [...event.target.files];
     event.target.value = "";
     if (files.length) void importComponents(files);
-  };
-  $("component-cost").onchange = (e) => {
-    const component = activeComponent(), value = e.target.valueAsNumber;
-    if (!component) return;
-    change(() => {
-      if (Number.isFinite(value) && value > 0) component.cost = value;
-      else delete component.cost;
-    });
   };
   $("component-description").onchange = (e) => {
     const component = activeComponent();

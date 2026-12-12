@@ -1276,7 +1276,6 @@ function normalizeComponents(raw, project, source, getId) {
     if (typeof component.description === "string" && component.description.trim()) {
       entry.description = component.description.trim().slice(0, 200);
     }
-    if (Number.isFinite(component.cost) && component.cost > 0) entry.cost = component.cost;
     if (component.packGeometry !== undefined) entry.packGeometry = normalizePackGeometry(component.packGeometry);
     if (component.symmetry !== undefined) entry.symmetry = normalizeComponentSymmetry(component.symmetry);
     if (component.hidden !== undefined && typeof component.hidden !== "boolean") {
