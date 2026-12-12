@@ -22,7 +22,7 @@ import { bakeAnimation, DEFAULT_ANIMATION_DURATION, DEFAULT_HINGE_EXTRUSION, MAX
   filterSequenceSteps, newTrack, normalizeAnimation, poseOffset, resolveSequence, sampleAnimation, sequencePhases, sequenceSteps, sequenceTiming,
   trackSpriteRotation } from "./solar-model.js";
 import { animatedComponentOwners, baseLayerOrder, captureGroup, clamp, clonePartClipboard, componentSubtree, createComponent,
-  createId, createTank, dockingEdges, download, effectiveAnimation, hiddenComponentIds, importDecal, importProject, isFairingArtwork,
+  createId, createStockPart, createTank, dockingEdges, download, effectiveAnimation, hiddenComponentIds, importDecal, importProject, isFairingArtwork,
   layeredParts, LIMIT, makeHistory, markedFairingIds,
   makePartClipboard,
   MAX_AUTOSAVE_BYTES, MAX_IMAGE_BYTES, MAX_PANEL_MASKS, MAX_PROJECT_PARTS, MAX_REFERENCE_BYTES, MIN_INTERVAL, mirrorFrame, moveGroup, newProject, normalizePanelMask, RECOVERY_TUNING,
@@ -1583,8 +1583,7 @@ async function boot() {
       let suffix = components.length + 1;
       while (components.some((item) => item.name === "零件 " + suffix)) suffix++;
       const template = stockPartTemplate();
-      tank = createTank(catalog, { name: template?.label ?? "油箱 1",
-        width: template?.w, height: template?.h,
+      tank = createStockPart(catalog, template, {
         x: clamp(x, -LIMIT, LIMIT), y: previous ? 0 : clamp(center.y, -LIMIT, LIMIT) });
       component = componentFromParts("零件 " + suffix, [tank]);
       project.parts.push(tank);

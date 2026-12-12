@@ -68,9 +68,8 @@ export const FLAME_PRESETS = {
   ] },
 };
 
-const presetStyles = Object.fromEntries(Object.entries(FLAME_PRESETS).map(([id, item]) => [id, item.label]));
 export const FLAME_STYLES = { frontier: "Frontier 尾焰", valiant: "Valiant 尾焰", vacuum: "真空膨胀尾焰",
-  ...presetStyles, custom: "自定义图层" };
+  custom: "自定义图层" };
 
 // 自定义尾焰可用的贴图（前三张来自 1.6 原版，最后一项是用户自己上传）
 export const FLAME_TEXTURES = {
@@ -195,11 +194,10 @@ function optionalPoint(raw, key, target, error) {
   target[key] = pointRecord(raw[key]);
 }
 
-function optionalNumber(raw, key, target, range, error) {
+function optionalNumber(raw, key, target) {
   const value = raw[key];
-  const [, min, max] = range;
   if (value === undefined) return;
-  if (!Number.isFinite(value) || value < min || value > max) throw new Error(error);
+  if (!Number.isFinite(value)) throw new Error("数值必须是数字");
   target[key] = value;
 }
 
@@ -330,7 +328,7 @@ function normalizeFlameLayer(layer, index) {
   const texture = typeof layer.texture === "string" && Object.hasOwn(FLAME_TEXTURES, layer.texture)
     ? layer.texture : "flame16_full";
   const color = typeof layer.color === "string" && /^#[0-9a-f]{6}$/i.test(layer.color) ? layer.color : "#ffffff";
-  const alpha = Number.isFinite(layer.alpha) ? Math.min(1, Math.max(0, layer.alpha)) : 1;
+  const alpha = Number.isFinite(layer.alpha) ? layer.alpha : 1;
   const clamp = (value, fallback) => (Number.isFinite(value) ? value : fallback);
   const width = clamp(layer.width, 1);
   const length = clamp(layer.length, 1);
@@ -350,15 +348,11 @@ export function normalizeGameModule(kind, raw = {}) {
     throw new Error("零件功能模块格式无效");
   }
   const module = {};
-  for (const [key, [fallback, min, max]] of Object.entries(gameModuleDefinitions[kind].fields)) {
+  for (const [key, [fallback]] of Object.entries(gameModuleDefinitions[kind].fields)) {
     const value = raw[key] ?? (kind === "fuel" && key === "amount" ? module.capacity : fallback);
-    if (!Number.isFinite(value) || value < min || value > max ||
-        ((key === "tolerance" || key === "canopyCount") && !Number.isInteger(value))) {
-      throw new Error("零件功能参数超出范围");
-    }
+    if (!Number.isFinite(value)) throw new Error("零件功能参数必须是数字");
     module[key] = value;
   }
-  if (kind === "fuel" && module.amount > module.capacity) throw new Error("初始燃料不能超过容量");
 
   // Keep the drafted click area when jettison is temporarily turned off.
   if (gameModuleDefinitions[kind].interactive) {

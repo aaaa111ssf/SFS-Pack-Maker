@@ -48,8 +48,6 @@ function fieldInput(key, label, unit, [, min, max], commit) {
   } else {
     control.type = "number";
     control.step = key === "canopyCount" ? "1" : "any";
-    control.min = String(min);
-    control.max = String(max);
     const number = document.createElement("span");
     number.className = "number-field";
     number.append(control);
@@ -311,7 +309,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
   function commit(key, control, value) {
     const module = selectedModule();
     if (!module) return;
-    if (!Number.isFinite(value) || !control.checkValidity()) {
+    if (!Number.isFinite(value)) {
       control.value = module[key] ?? (key === "gimbalAngle" ? DEFAULT_GIMBAL_ANGLE : "");
       return;
     }
@@ -648,7 +646,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
 
   function commitFlameScale(key, control, value) {
     const previous = selectedModule()?.flame?.[key] ?? DEFAULT_FLAME_SCALE;
-    if (Number.isFinite(value) && control.checkValidity() && previous !== value) editFlame(key, value);
+    if (Number.isFinite(value) && previous !== value) editFlame(key, value);
     control.value = selectedModule()?.flame?.[key] ?? DEFAULT_FLAME_SCALE;
   }
 
@@ -811,7 +809,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
   }
 
   function refreshFlameLayers(module) {
-    const custom = (module?.flame?.style ?? "") === "custom" || Boolean(module?.flame?.preset);
+    const custom = (module?.flame?.style ?? "") === "custom";
     flameLayers.hidden = !custom;
     if (!custom) return;
     const layers = flameLayersOf(module);
@@ -826,8 +824,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     if (flame.hidden) return;
 
     const settings = module.flame;
-    flameStyle.value = settings?.preset && FLAME_PRESETS[settings.preset] ? settings.preset
-      : settings?.style ?? DEFAULT_FLAME_STYLE;
+    flameStyle.value = settings?.style ?? DEFAULT_FLAME_STYLE;
     refreshFlameLayers(module);
     for (const [key, control] of flameScales) {
       if (document.activeElement !== control) control.value = settings?.[key] ?? DEFAULT_FLAME_SCALE;
@@ -962,7 +959,6 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
       displayedKind = kind;
     }
     for (const [key, control] of fields) {
-      if (kind === "fuel" && key === "amount") control.max = String(module.capacity);
       if (document.activeElement !== control) control.value = module[key] ?? "";
     }
     detailInputs.forEach(input => input.refresh());
