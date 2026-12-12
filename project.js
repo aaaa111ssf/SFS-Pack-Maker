@@ -1276,6 +1276,7 @@ function normalizeComponents(raw, project, source, getId) {
     if (typeof component.description === "string" && component.description.trim()) {
       entry.description = component.description.trim().slice(0, 200);
     }
+    if (Number.isFinite(component.cost) && component.cost > 0) entry.cost = component.cost;
     if (component.packGeometry !== undefined) entry.packGeometry = normalizePackGeometry(component.packGeometry);
     if (component.symmetry !== undefined) entry.symmetry = normalizeComponentSymmetry(component.symmetry);
     if (component.hidden !== undefined && typeof component.hidden !== "boolean") {
@@ -1402,6 +1403,7 @@ function normalizePart(raw, catalog, getId) {
     id, name: label(raw.name, raw.kind === "fairing" ? "整流罩" : "未命名零件"),
     ...(typeof raw.description === "string" && raw.description.trim() ? { description: raw.description.trim().slice(0, 200) } : {}),
     ...(Number.isFinite(raw.mass) && raw.mass > 0 ? { mass: raw.mass } : {}),
+    ...(raw.noCollision === true ? { noCollision: true } : {}),
     ...(Number.isFinite(raw.density) && raw.density > 0 ? { density: raw.density } : {}),
     x: number(raw.x ?? 0, -LIMIT, LIMIT), y: number(raw.y ?? 0, -LIMIT, LIMIT),
     rotation: number(raw.rotation ?? 0, -360, 360), profile, material, decals,

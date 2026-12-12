@@ -531,6 +531,12 @@ async function boot() {
     }, "已移除零件功能");
   }
 
+  // 任意成员标了「不参与碰撞」，整件就按装饰件导出
+  function noCollisionMember(project, component) {
+    const members = new Set(component.memberIds ?? []);
+    return project.parts.some(part => members.has(part.id) && part.noCollision === true);
+  }
+
   // 质量/密度：优先装配成员里填过的值
   function partMassDensity(component, project) {
     const members = new Set(component.memberIds ?? []);
@@ -1391,7 +1397,9 @@ async function boot() {
       }
     }
     return { id: component.id, name: project.name, description: componentDescription(component, project),
-      ...partMassDensity(component, project), ...art, systems, activation,
+      ...partMassDensity(component, project), ...(component.cost > 0 ? { cost: component.cost } : {}),
+      ...(noCollisionMember(project, component) ? { noCollision: true } : {}),
+      ...art, systems, activation,
         ...(gantry && art.foregroundArtwork ? { foregroundSort: RECOVERY_GANTRY_SORT } : {}),
         ...(bodySort === undefined ? {} : { bodySort }),
         ...geometry,
@@ -1874,7 +1882,13 @@ async function boot() {
     if (["part", "group", "component"].includes(selection?.kind) && item) {
       const kind = selection.kind;
       if (document.activeElement !== $(kind + "-name")) $(kind + "-name").value = item.name;
+      if (kind === "component") {
+        const cost = $("component-cost");
+        if (cost && document.activeElement !== cost) cost.value = item.cost ?? "";
+      }
       if (kind === "part") {
+        const noCollision = $("part-nocollision");
+        if (noCollision) noCollision.checked = item.noCollision === true;
         for (const key of ["mass", "density"]) {
           const control = $("part-" + key);
           if (control && document.activeElement !== control) control.value = item[key] ?? "";
@@ -4194,6 +4208,14 @@ async function boot() {
     event.target.value = "";
     if (files.length) void importComponents(files);
   };
+  $("component-cost").onchange = (e) => {
+    const component = activeComponent(), value = e.target.valueAsNumber;
+    if (!component) return;
+    change(() => {
+      if (Number.isFinite(value) && value > 0) component.cost = value;
+      else delete component.cost;
+    });
+  };
   $("component-description").onchange = (e) => {
     const component = activeComponent();
     if (component) change(() => { component.description = e.target.value.trim().slice(0, 200) || undefined; });
@@ -4304,6 +4326,10 @@ async function boot() {
   $("part-description").onchange = (e) => {
     const tank = activePart();
     if (tank) change(() => { tank.description = e.target.value.trim().slice(0, 200); });
+  };
+  $("part-nocollision").onchange = (e) => {
+    const tank = activePart();
+    if (tank) change(() => { if (e.target.checked) tank.noCollision = true; else delete tank.noCollision; });
   };
   for (const key of ["mass", "density"]) {
     $("part-" + key).onchange = (e) => {
