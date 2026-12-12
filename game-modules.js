@@ -196,14 +196,25 @@ function normalizeEngineSettings(raw, module) {
     if (!raw.flame || typeof raw.flame !== "object" || Array.isArray(raw.flame)) {
       throw new Error("尾焰参数格式无效");
     }
-    const { style = DEFAULT_FLAME_STYLE, widthScale = DEFAULT_FLAME_SCALE, lengthScale = DEFAULT_FLAME_SCALE } = raw.flame;
+    let { style = DEFAULT_FLAME_STYLE } = raw.flame;
+    const { widthScale = DEFAULT_FLAME_SCALE, lengthScale = DEFAULT_FLAME_SCALE } = raw.flame;
+    // 老项目里的 1.6 预设已经移除，转成自定义图层，别让旧工程打不开
+    let legacyLayers;
+    if (style === "legacy") {
+      style = "custom";
+      legacyLayers = [
+        { ...DEFAULT_FLAME_LAYER },
+        { ...DEFAULT_FLAME_LAYER, texture: "exaust_sharp_2", color: "#0057ff", alpha: .35, width: 1, length: 1.1 },
+        { ...DEFAULT_FLAME_LAYER, texture: "engine_exaust_half", color: "#ff7878", alpha: .25, width: .8, length: 1.6 },
+      ];
+    }
     if (typeof style !== "string" || !Object.hasOwn(FLAME_STYLES, style) ||
         ![widthScale, lengthScale].every(scale => Number.isFinite(scale) && scale >= MIN_FLAME_SCALE && scale <= MAX_FLAME_SCALE)) {
       throw new Error("尾焰样式或尺寸超出范围");
     }
     module.flame = { style, widthScale, lengthScale };
     if (style === "custom") {
-      const layers = raw.flame.layers;
+      const layers = raw.flame.layers ?? legacyLayers;
       if (!Array.isArray(layers) || !layers.length) throw new Error("自定义尾焰至少要有一个图层");
       if (layers.length > MAX_FLAME_LAYERS) throw new Error("自定义尾焰图层太多");
       module.flame.layers = layers.map((layer, index) => normalizeFlameLayer(layer, index));
