@@ -763,12 +763,12 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     const alphaCaption = document.createElement("span");
     alphaCaption.textContent = "不透明度";
     const alpha = document.createElement("input");
-    alpha.type = "range";
+    alpha.type = "number";
     alpha.min = "0";
-    alpha.max = "100";
-    alpha.step = "1";
-    alpha.value = String(Math.round((layer.alpha ?? 1) * 100));
-    alpha.onchange = () => patch({ alpha: alpha.valueAsNumber / 100 });
+    alpha.max = "1";
+    alpha.step = "0.05";
+    alpha.value = String(layer.alpha ?? 1);
+    alpha.onchange = () => patch({ alpha: alpha.valueAsNumber });
     alphaField.append(alphaCaption, alpha);
 
     const offset = (key, value, label) => {
@@ -779,8 +779,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
       const input = document.createElement("input");
       input.type = "number";
       input.step = "0.1";
-      input.min = "-2";
-      input.max = "2";
+
       input.value = String(value ?? 0);
       input.onchange = () => patch({ [key]: input.valueAsNumber });
       field.append(caption, input);
@@ -795,8 +794,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
       const input = document.createElement("input");
       input.type = "number";
       input.step = "0.1";
-      input.min = "0.01";
-      input.max = "50";
+      input.step = "0.1";
       input.value = String(value ?? 1);
       input.onchange = () => patch({ [key]: input.valueAsNumber });
       field.append(caption, input);
@@ -805,9 +803,10 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
 
     const fields = document.createElement("div");
     fields.className = "flame-layer-fields";
-    fields.append(texture, color, upload, alphaField,
+    fields.append(texture, color, upload,
       size("width", layer.width, "宽"), size("length", layer.length, "长"),
-      offset("offsetX", layer.offsetX, "X 偏移"), offset("offsetY", layer.offsetY, "Y 偏移"));
+      offset("offsetX", layer.offsetX, "X 偏移"), offset("offsetY", layer.offsetY, "Y 偏移"),
+      alphaField);
 
     row.append(head, fields, file);
     return row;

@@ -300,3 +300,10 @@ html {
 }
 
 .sfs-picker-hex .command { min-height: 32px; padding: 0 10px; }
+
+/* 图层数值输入：数字框比滑条好填 */
+.flame-alpha input {
+  min-height: 24px;
+  font-size: 12px;
+  width: 100%;
+}
