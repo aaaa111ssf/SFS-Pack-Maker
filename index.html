@@ -596,6 +596,12 @@
                   <h4 id="game-module-flame-heading">尾焰</h4>
                   <label class="field"><span>尾焰样式</span><select id="game-module-flame-style"></select></label>
                   <div id="game-module-flame-scales" class="game-module-flame-scales"></div>
+                  <div id="game-module-flame-layers" class="flame-layers" hidden>
+                    <div class="flame-layers-heading"><span>尾焰图层（越靠上越前）</span><output id="game-module-flame-layer-count"></output></div>
+                    <div id="game-module-flame-layer-list" class="flame-layer-list" role="group" aria-label="尾焰图层"></div>
+                    <button id="game-module-flame-layer-add" class="command toggle-button" type="button"><svg aria-hidden="true"><use href="#i-plus"></use></svg><span>添加图层</span></button>
+                    <p class="game-module-note">每层一张贴图，可以换颜色和透明度，叠加出你自己的尾焰。</p>
+                  </div>
                   <button id="game-module-flame-preview" class="command toggle-button" type="button" aria-pressed="false"><svg aria-hidden="true"><use href="#i-eye"></use></svg><span>预览尾焰</span></button>
                   <label id="game-module-flame-swing" class="field" hidden>
                     <span class="game-module-flame-swing-label"><span>预览偏转</span><output id="game-module-flame-deflection-value" for="game-module-flame-deflection">0%</output></span>

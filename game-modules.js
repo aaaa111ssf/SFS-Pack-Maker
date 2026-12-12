@@ -36,7 +36,17 @@ export const rcsActivationAreas = module => module?.activationAreas ?? (module?.
 export const ENGINE_GROUP_COLORS = ["#f47777", "#a6dc6d", "#84c6ed", "#f4ca75", "#caabff", "#69d8bc"];
 export const DEFAULT_GIMBAL_ANGLE = 5;
 export const MAX_GIMBAL_ANGLE = 30;
-export const FLAME_STYLES = { frontier: "Frontier 真空尾焰", valiant: "Valiant 尾焰", legacy: "1.6 拼接尾焰" };
+export const FLAME_STYLES = { frontier: "Frontier 真空尾焰", valiant: "Valiant 尾焰", legacy: "1.6 拼接尾焰", custom: "自定义图层" };
+
+// 自定义尾焰可用的贴图（前三张来自 1.6 原版，最后一项是用户自己上传）
+export const FLAME_TEXTURES = {
+  exaust_sharp_2: "Exaust Sharp 2（火焰主体）",
+  exaust_sharp_0: "Exaust Sharp 0（外焰辉光）",
+  engine_exaust_half: "Engine Exaust Half（尾迹）",
+  custom: "自定义 PNG",
+};
+export const MAX_FLAME_LAYERS = 8;
+export const DEFAULT_FLAME_LAYER = { texture: "exaust_sharp_2", color: "#ffffff", alpha: 1, width: 1, length: 1 };
 export const DEFAULT_FLAME_STYLE = "frontier";
 export const DEFAULT_FLAME_SCALE = 1;
 export const MIN_FLAME_SCALE = .1;
@@ -192,6 +202,12 @@ function normalizeEngineSettings(raw, module) {
       throw new Error("尾焰样式或尺寸超出范围");
     }
     module.flame = { style, widthScale, lengthScale };
+    if (style === "custom") {
+      const layers = raw.flame.layers;
+      if (!Array.isArray(layers) || !layers.length) throw new Error("自定义尾焰至少要有一个图层");
+      if (layers.length > MAX_FLAME_LAYERS) throw new Error("自定义尾焰图层太多");
+      module.flame.layers = layers.map((layer, index) => normalizeFlameLayer(layer, index));
+    }
   }
 }
 
@@ -249,6 +265,24 @@ function normalizeEngineActivationGroups(raw, pointCount) {
     }
     return { id, name: name.trim(), pointIndices: [...pointIndices], zones: zones.map(normalizeActivation) };
   });
+}
+
+function normalizeFlameLayer(layer, index) {
+  if (!layer || typeof layer !== "object") throw new Error("尾焰图层格式无效");
+  const texture = typeof layer.texture === "string" && Object.hasOwn(FLAME_TEXTURES, layer.texture)
+    ? layer.texture : "exaust_sharp_2";
+  const color = typeof layer.color === "string" && /^#[0-9a-f]{6}$/i.test(layer.color) ? layer.color : "#ffffff";
+  const alpha = Number.isFinite(layer.alpha) ? Math.min(1, Math.max(0, layer.alpha)) : 1;
+  const width = Number.isFinite(layer.width) ? Math.min(5, Math.max(.1, layer.width)) : 1;
+  const length = Number.isFinite(layer.length) ? Math.min(5, Math.max(.1, layer.length)) : 1;
+  const data = texture === "custom" && typeof layer.data === "string" && layer.data.startsWith("data:image/")
+    ? layer.data : undefined;
+  const result = { texture, color, alpha, width, length };
+  if (texture === "custom") {
+    if (!data) throw new Error(`第 ${index + 1} 层还没选图片`);
+    result.data = data;
+  }
+  return result;
 }
 
 export function normalizeGameModule(kind, raw = {}) {

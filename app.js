@@ -4678,6 +4678,7 @@ async function boot() {
     }
   });
   window.addEventListener("blur", () => viewport.space(false));
+  window.addEventListener("sfs-message", (event) => message(String(event.detail || "")));
   // 自带的油箱是散件，没归入装配时「添加属性」「连接点与边」「导出当前装配」全用不了
   if (doc().parts.length && !doc().components?.length) {
     const before = history.snapshot;

@@ -181,3 +181,34 @@ html {
   -webkit-text-size-adjust: 100%;
   text-size-adjust: 100%;
 }
+
+/* 自定义尾焰图层 */
+.flame-layers { display: grid; gap: 6px; margin-top: 4px; }
+.flame-layers-heading {
+  display: flex; align-items: center; justify-content: space-between;
+  font-size: 11px; color: var(--muted);
+}
+.flame-layer-list { display: grid; gap: 6px; }
+.flame-layer-row {
+  display: grid; gap: 5px; padding: 6px 7px;
+  border: 1px solid #293e51; border-radius: 5px; background: var(--panel-raised);
+}
+.flame-layer-head { display: flex; align-items: center; justify-content: space-between; font-size: 11px; }
+.flame-layer-actions { display: flex; gap: 2px; }
+.flame-layer-actions .icon-button { width: 24px; min-height: 24px; }
+.flame-layer-actions .icon-button svg { width: 13px; height: 13px; }
+.flame-layer-remove:hover { border-color: #7f2f38; background: #3a1c22; color: #ffb3bb; }
+.flame-layer-fields {
+  display: grid; gap: 4px;
+  grid-template-columns: minmax(0, 1fr) 34px;
+  align-items: center;
+}
+.flame-layer-fields > .command { grid-column: 1 / -1; min-height: 26px; font-size: 12px; }
+.flame-layer-fields > .flame-alpha { grid-column: 1 / -1; display: grid; gap: 2px; }
+.flame-layer-fields > .flame-alpha span { font-size: 10px; color: var(--muted); }
+.flame-layer-fields select { min-height: 26px; font-size: 12px; }
+.flame-layer-fields input[type="color"] { width: 34px; height: 26px; padding: 2px; }
+.flame-layer-fields input[type="range"] { grid-column: 1 / -1; min-height: 22px; }
+.flame-layer-fields .field { display: grid; gap: 2px; }
+.flame-layer-fields .field span { font-size: 10px; color: var(--muted); }
+.flame-layer-fields .field input { min-height: 24px; font-size: 12px; }

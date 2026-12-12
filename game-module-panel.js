@@ -2,7 +2,7 @@ import { DEFAULT_FLAME_SCALE, DEFAULT_FLAME_STYLE, DEFAULT_GIMBAL_ANGLE, FLAME_S
   MAX_GIMBAL_ANGLE, MAX_GIMBAL_POINTS, MIN_FLAME_SCALE, MODULE_EXHAUST_LIMIT, MODULE_POSITION_RANGE,
   MODULE_SIZE_RANGE, ENGINE_GROUP_COLORS, MAX_ENGINE_GROUPS, MAX_ENGINE_GROUP_ZONES, gameModuleDefinitions,
   isInteractiveModule, MAX_RCS_ACTIVATION_AREAS, moduleActivationField, moduleActivationMode,
-  rcsActivationAreas } from "./game-modules.js";
+  rcsActivationAreas, FLAME_TEXTURES, MAX_FLAME_LAYERS, DEFAULT_FLAME_LAYER } from "./game-modules.js";
 
 export const moduleKinds = {
   heatShield: { label: "隔热罩", fields: [["tolerance", "耐热等级"]] },
@@ -113,8 +113,25 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
   $("gimbal-exit-status").after(nozzleWidth.field);
   const gimbalRows = [];
   const flame = $("flame"), flameStyle = $("flame-style"), flamePreview = $("flame-preview");
+  const flameLayers = $("flame-layers"), flameLayerList = $("flame-layer-list"),
+    flameLayerAdd = $("flame-layer-add"), flameLayerCount = $("flame-layer-count");
   const deflection = $("flame-deflection"), deflectionValue = $("flame-deflection-value");
   Object.entries(FLAME_STYLES).forEach(([style, name]) => flameStyle.add(new Option(name, style)));
+  flameStyle.onchange = () => {
+    const module = selectedModule();
+    if (module?.kind !== "engine") return;
+    const style = flameStyle.value;
+    const layers = flameLayersOf(module);
+    updateModule("engine", { flame: { ...module.flame, style,
+      layers: style === "custom" && !layers.length ? [{ ...DEFAULT_FLAME_LAYER }] : layers } });
+  };
+  flameLayerAdd.onclick = () => {
+    const module = selectedModule();
+    if (module?.kind !== "engine") return;
+    const layers = flameLayersOf(module);
+    if (layers.length >= MAX_FLAME_LAYERS) return;
+    writeFlameLayers(module, [...layers, { ...DEFAULT_FLAME_LAYER }]);
+  };
   const flameScales = new Map();
   for (const [key, id, label] of [["widthScale", "flame-width-scale", "宽度倍率"],
     ["lengthScale", "flame-length-scale", "长度倍率"]]) {
@@ -637,12 +654,158 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     deflection.setAttribute("aria-valuetext", value);
   }
 
+  // ---- 自定义尾焰图层 ----
+  function flameLayersOf(module) {
+    return Array.isArray(module?.flame?.layers) ? module.flame.layers : [];
+  }
+
+  function writeFlameLayers(module, layers) {
+    updateModule("engine", { flame: { ...module.flame, style: "custom", layers } });
+  }
+
+  function flameLayerRow(module, layer, index, total) {
+    const row = document.createElement("div");
+    row.className = "flame-layer-row";
+    row.dataset.index = String(index);
+
+    const head = document.createElement("div");
+    head.className = "flame-layer-head";
+    const title = document.createElement("strong");
+    title.textContent = "第 " + (index + 1) + " 层";
+    const actions = document.createElement("div");
+    actions.className = "flame-layer-actions";
+    const move = (delta, label, icon) => {
+      const button = document.createElement("button");
+      button.type = "button";
+      button.className = "icon-button";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.disabled = delta < 0 ? index === 0 : index === total - 1;
+      button.innerHTML = '<svg aria-hidden="true"><use href="#' + icon + '"></use></svg>';
+      button.onclick = () => {
+        const layers = [...flameLayersOf(module)];
+        const [item] = layers.splice(index, 1);
+        layers.splice(index + delta, 0, item);
+        writeFlameLayers(module, layers);
+      };
+      return button;
+    };
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.className = "icon-button flame-layer-remove";
+    remove.title = "删除这一层";
+    remove.setAttribute("aria-label", "删除第 " + (index + 1) + " 层");
+    remove.innerHTML = '<svg aria-hidden="true"><use href="#i-delete"></use></svg>';
+    remove.onclick = () => {
+      writeFlameLayers(module, flameLayersOf(module).filter((_, i) => i !== index));
+    };
+    actions.append(move(-1, "上移一层", "i-up"), move(1, "下移一层", "i-down"), remove);
+    head.append(title, actions);
+
+    const patch = (changes) => {
+      writeFlameLayers(module, flameLayersOf(module).map((item, i) => i === index ? { ...item, ...changes } : item));
+    };
+
+    const texture = document.createElement("select");
+    Object.entries(FLAME_TEXTURES).forEach(([value, label]) => texture.add(new Option(label, value)));
+    texture.value = layer.texture ?? "exaust_sharp_2";
+    texture.onchange = () => patch({ texture: texture.value });
+
+    const file = document.createElement("input");
+    file.type = "file";
+    file.accept = "image/png,image/*";
+    file.hidden = true;
+    file.onchange = async () => {
+      const picked = file.files?.[0];
+      file.value = "";
+      if (!picked) return;
+      if (picked.size > 2 * 1024 * 1024) return window.dispatchEvent(new CustomEvent("sfs-message", { detail: "贴图太大，请用 2MB 以内的 PNG" }));
+      const data = await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => resolve("");
+        reader.readAsDataURL(picked);
+      });
+      if (data) patch({ texture: "custom", data });
+    };
+    const upload = document.createElement("button");
+    upload.type = "button";
+    upload.className = "command";
+    upload.textContent = layer.data && layer.texture === "custom" ? "换图片" : "选图片";
+    upload.hidden = texture.value !== "custom";
+    upload.onclick = () => file.click();
+    texture.onchange = () => {
+      if (texture.value === "custom") {
+        upload.hidden = false;
+        if (!layer.data) file.click();
+        else patch({ texture: "custom" });
+      } else {
+        upload.hidden = true;
+        patch({ texture: texture.value });
+      }
+    };
+
+    const color = document.createElement("input");
+    color.type = "color";
+    color.value = layer.color ?? "#ffffff";
+    color.onchange = () => patch({ color: color.value });
+
+    const alphaField = document.createElement("label");
+    alphaField.className = "flame-alpha";
+    const alphaCaption = document.createElement("span");
+    alphaCaption.textContent = "不透明度";
+    const alpha = document.createElement("input");
+    alpha.type = "range";
+    alpha.min = "0";
+    alpha.max = "100";
+    alpha.step = "1";
+    alpha.value = String(Math.round((layer.alpha ?? 1) * 100));
+    alpha.onchange = () => patch({ alpha: alpha.valueAsNumber / 100 });
+    alphaField.append(alphaCaption, alpha);
+
+    const size = (key, value, label) => {
+      const field = document.createElement("label");
+      field.className = "field";
+      const caption = document.createElement("span");
+      caption.textContent = label;
+      const input = document.createElement("input");
+      input.type = "number";
+      input.step = "0.1";
+      input.min = "0.1";
+      input.max = "5";
+      input.value = String(value ?? 1);
+      input.onchange = () => patch({ [key]: input.valueAsNumber });
+      field.append(caption, input);
+      return field;
+    };
+
+    const fields = document.createElement("div");
+    fields.className = "flame-layer-fields";
+    fields.append(texture, color, upload, alphaField,
+      size("width", layer.width, "宽"), size("length", layer.length, "长"));
+
+    row.append(head, fields, file);
+    return row;
+  }
+
+  function refreshFlameLayers(module) {
+    const custom = (module?.flame?.style ?? "") === "custom";
+    flameLayers.hidden = !custom;
+    if (!custom) return;
+    const layers = flameLayersOf(module);
+    flameLayerCount.textContent = layers.length + " 层";
+    flameLayerAdd.disabled = layers.length >= MAX_FLAME_LAYERS;
+    flameLayerList.replaceChildren(...layers.map((layer, index) =>
+      flameLayerRow(module, layer, index, layers.length)));
+  }
+
   function refreshFlame(module) {
     flame.hidden = module?.kind !== "engine";
     if (flame.hidden) return;
 
     const settings = module.flame;
     flameStyle.value = settings?.style ?? DEFAULT_FLAME_STYLE;
+    refreshFlameLayers(module);
     for (const [key, control] of flameScales) {
       if (document.activeElement !== control) control.value = settings?.[key] ?? DEFAULT_FLAME_SCALE;
     }
