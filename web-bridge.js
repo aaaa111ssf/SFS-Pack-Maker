@@ -136,6 +136,14 @@
         resolve: (result) => { clearTimeout(timer); resolve(result); },
       });
       const compress = document.getElementById('mod-pack-compress')?.checked !== false;
+      // 剧情/作者/版本从对话框读，直接塞进 payload
+      const info = {};
+      for (const [key, id] of [['version', 'mod-pack-version'], ['author', 'mod-pack-author'],
+        ['description', 'mod-pack-description']]) {
+        const value = document.getElementById(id)?.value?.trim();
+        if (value) info[key] = value.slice(0, 200);
+      }
+      if (Object.keys(info).length) payload.meta = info;
       worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress });
     });
   }

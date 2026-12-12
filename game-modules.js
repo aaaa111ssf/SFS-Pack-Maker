@@ -36,7 +36,7 @@ export const rcsActivationAreas = module => module?.activationAreas ?? (module?.
 export const ENGINE_GROUP_COLORS = ["#f47777", "#a6dc6d", "#84c6ed", "#f4ca75", "#caabff", "#69d8bc"];
 export const DEFAULT_GIMBAL_ANGLE = 5;
 export const MAX_GIMBAL_ANGLE = 30;
-export const FLAME_STYLES = { frontier: "Frontier 真空尾焰", valiant: "Valiant 尾焰", legacy: "1.6 拼接尾焰", custom: "自定义图层" };
+export const FLAME_STYLES = { frontier: "Frontier 尾焰", valiant: "Valiant 尾焰", vacuum: "真空膨胀尾焰", custom: "自定义图层" };
 
 // 自定义尾焰可用的贴图（前三张来自 1.6 原版，最后一项是用户自己上传）
 export const FLAME_TEXTURES = {
@@ -46,7 +46,7 @@ export const FLAME_TEXTURES = {
   custom: "自定义 PNG",
 };
 export const MAX_FLAME_LAYERS = 8;
-export const DEFAULT_FLAME_LAYER = { texture: "exaust_sharp_2", color: "#ffffff", alpha: 1, width: 1, length: 1 };
+export const DEFAULT_FLAME_LAYER = { texture: "exaust_sharp_2", color: "#ffffff", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 };
 export const DEFAULT_FLAME_STYLE = "frontier";
 export const DEFAULT_FLAME_SCALE = 1;
 export const MIN_FLAME_SCALE = .1;
@@ -275,9 +275,10 @@ function normalizeFlameLayer(layer, index) {
   const alpha = Number.isFinite(layer.alpha) ? Math.min(1, Math.max(0, layer.alpha)) : 1;
   const width = Number.isFinite(layer.width) ? Math.min(5, Math.max(.1, layer.width)) : 1;
   const length = Number.isFinite(layer.length) ? Math.min(5, Math.max(.1, layer.length)) : 1;
+  const offset = (value) => Number.isFinite(value) ? Math.min(2, Math.max(-2, value)) : 0;
   const data = texture === "custom" && typeof layer.data === "string" && layer.data.startsWith("data:image/")
     ? layer.data : undefined;
-  const result = { texture, color, alpha, width, length };
+  const result = { texture, color, alpha, width, length, offsetX: offset(layer.offsetX), offsetY: offset(layer.offsetY) };
   if (texture === "custom") {
     if (!data) throw new Error(`第 ${index + 1} 层还没选图片`);
     result.data = data;

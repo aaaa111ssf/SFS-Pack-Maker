@@ -130,7 +130,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     if (module?.kind !== "engine") return;
     const layers = flameLayersOf(module);
     if (layers.length >= MAX_FLAME_LAYERS) return;
-    writeFlameLayers(module, [...layers, { ...DEFAULT_FLAME_LAYER }]);
+    writeFlameLayers([...layers, { ...DEFAULT_FLAME_LAYER }]);
   };
   const flameScales = new Map();
   for (const [key, id, label] of [["widthScale", "flame-width-scale", "宽度倍率"],
@@ -659,7 +659,9 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     return Array.isArray(module?.flame?.layers) ? module.flame.layers : [];
   }
 
-  function writeFlameLayers(module, layers) {
+  function writeFlameLayers(layers) {
+    const module = selectedModule();
+    if (module?.kind !== "engine") return;
     updateModule("engine", { flame: { ...module.flame, style: "custom", layers } });
   }
 
@@ -683,10 +685,10 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
       button.disabled = delta < 0 ? index === 0 : index === total - 1;
       button.innerHTML = '<svg aria-hidden="true"><use href="#' + icon + '"></use></svg>';
       button.onclick = () => {
-        const layers = [...flameLayersOf(module)];
+        const layers = [...flameLayersOf(selectedModule())];
         const [item] = layers.splice(index, 1);
         layers.splice(index + delta, 0, item);
-        writeFlameLayers(module, layers);
+        writeFlameLayers(layers);
       };
       return button;
     };
@@ -697,13 +699,13 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     remove.setAttribute("aria-label", "删除第 " + (index + 1) + " 层");
     remove.innerHTML = '<svg aria-hidden="true"><use href="#i-delete"></use></svg>';
     remove.onclick = () => {
-      writeFlameLayers(module, flameLayersOf(module).filter((_, i) => i !== index));
+      writeFlameLayers(flameLayersOf(selectedModule()).filter((_, i) => i !== index));
     };
     actions.append(move(-1, "上移一层", "i-up"), move(1, "下移一层", "i-down"), remove);
     head.append(title, actions);
 
     const patch = (changes) => {
-      writeFlameLayers(module, flameLayersOf(module).map((item, i) => i === index ? { ...item, ...changes } : item));
+      writeFlameLayers(flameLayersOf(selectedModule()).map((item, i) => i === index ? { ...item, ...changes } : item));
     };
 
     const texture = document.createElement("select");
@@ -763,6 +765,22 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     alpha.onchange = () => patch({ alpha: alpha.valueAsNumber / 100 });
     alphaField.append(alphaCaption, alpha);
 
+    const offset = (key, value, label) => {
+      const field = document.createElement("label");
+      field.className = "field";
+      const caption = document.createElement("span");
+      caption.textContent = label;
+      const input = document.createElement("input");
+      input.type = "number";
+      input.step = "0.1";
+      input.min = "-2";
+      input.max = "2";
+      input.value = String(value ?? 0);
+      input.onchange = () => patch({ [key]: input.valueAsNumber });
+      field.append(caption, input);
+      return field;
+    };
+
     const size = (key, value, label) => {
       const field = document.createElement("label");
       field.className = "field";
@@ -782,7 +800,8 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     const fields = document.createElement("div");
     fields.className = "flame-layer-fields";
     fields.append(texture, color, upload, alphaField,
-      size("width", layer.width, "宽"), size("length", layer.length, "长"));
+      size("width", layer.width, "宽"), size("length", layer.length, "长"),
+      offset("offsetX", layer.offsetX, "X 偏移"), offset("offsetY", layer.offsetY, "Y 偏移"));
 
     row.append(head, fields, file);
     return row;

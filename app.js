@@ -531,6 +531,13 @@ async function boot() {
     }, "已移除零件功能");
   }
 
+  // 导出用的简介：优先装配自己的，其次成员油箱填的
+  function componentDescription(component, project) {
+    if (component.description) return component.description;
+    const members = new Set(component.memberIds ?? []);
+    return project.parts.find(part => part.description && members.has(part.id))?.description ?? "";
+  }
+
   const moduleNumber = new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 2, useGrouping: false });
 
   // 一行摘要：对接/发动机这些属性最关键的数字
@@ -1373,7 +1380,7 @@ async function boot() {
         contact.deployAt = track.keys[track.keys.indexOf(motionKey) + 1].t;
       }
     }
-    return { id: component.id, name: project.name, ...art, systems, activation,
+    return { id: component.id, name: project.name, description: componentDescription(component, project), ...art, systems, activation,
         ...(gantry && art.foregroundArtwork ? { foregroundSort: RECOVERY_GANTRY_SORT } : {}),
         ...(bodySort === undefined ? {} : { bodySort }),
         ...geometry,
@@ -1856,6 +1863,8 @@ async function boot() {
     if (["part", "group", "component"].includes(selection?.kind) && item) {
       const kind = selection.kind;
       if (document.activeElement !== $(kind + "-name")) $(kind + "-name").value = item.name;
+      const summaryField = $(kind + "-description");
+      if (summaryField && document.activeElement !== summaryField) summaryField.value = item.description ?? "";
       for (const field of ["x", "y", "rotation"]) $(kind + "-" + field).value = item[field];
       if (kind === "part" && item.kind === "pipe") updatePipeControls(item);
       if (kind === "part" && item.kind === "panel") updatePanelCoordinates(item);
@@ -2511,6 +2520,7 @@ async function boot() {
       nozzleWidth: bounds && nozzles.length ? clamp((bounds.maxX - bounds.minX) / nozzles.length, .08, .75) : .75,
       style: settings.style ?? DEFAULT_FLAME_STYLE, widthScale: settings.widthScale ?? 1,
       lengthScale: settings.lengthScale ?? 1,
+      flameLayers: settings.style === "custom" ? settings.layers ?? [] : null,
     };
   }
 
@@ -3554,6 +3564,7 @@ async function boot() {
     refreshPanelControls(part ? item : null);
     const partType = partTypeNames[tank?.kind] ?? partTypeNames.tank;
     $("part-name-label").textContent = partType + "名称";
+    if (document.activeElement !== $("part-description")) $("part-description").value = item?.description ?? "";
     $("part-png-label").textContent = "导出此" + partType + " PNG";
     $("profile-section").hidden = editingPart && isPanel;
     $("material-local-label").hidden = editingPart && isPanel;
@@ -4154,6 +4165,10 @@ async function boot() {
     event.target.value = "";
     if (files.length) void importComponents(files);
   };
+  $("component-description").onchange = (e) => {
+    const component = activeComponent();
+    if (component) change(() => { component.description = e.target.value.trim().slice(0, 200) || undefined; });
+  };
   $("component-name").onchange = (event) => {
     const component = activeComponent();
     if (component) {
@@ -4256,6 +4271,10 @@ async function boot() {
   $("part-name").onchange = (e) => {
     const tank = activePart();
     if (tank) change(() => { tank.name = e.target.value.trim().slice(0, 80) || (partTypeNames[tank.kind] ?? partTypeNames.tank); });
+  };
+  $("part-description").onchange = (e) => {
+    const tank = activePart();
+    if (tank) change(() => { tank.description = e.target.value.trim().slice(0, 200); });
   };
   function rotatePart(tank, angle) {
     change(() => { tank.rotation = tidy(Math.abs(angle) <= 360 ? angle : angle % 360); });

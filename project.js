@@ -1273,6 +1273,9 @@ function normalizeComponents(raw, project, source, getId) {
       const attachments = normalizeAttachments(component.attachments);
       if (attachments.snaps.length || attachments.edges.length) entry.attachments = attachments;
     }
+    if (typeof component.description === "string" && component.description.trim()) {
+      entry.description = component.description.trim().slice(0, 200);
+    }
     if (component.packGeometry !== undefined) entry.packGeometry = normalizePackGeometry(component.packGeometry);
     if (component.symmetry !== undefined) entry.symmetry = normalizeComponentSymmetry(component.symmetry);
     if (component.hidden !== undefined && typeof component.hidden !== "boolean") {
@@ -1397,6 +1400,7 @@ function normalizePart(raw, catalog, getId) {
   const panelMasks = raw.kind === "panel" ? normalizePanelMasks(raw.panelMasks) : [];
   return setPipeShape({
     id, name: label(raw.name, raw.kind === "fairing" ? "整流罩" : "未命名零件"),
+    ...(typeof raw.description === "string" && raw.description.trim() ? { description: raw.description.trim().slice(0, 200) } : {}),
     x: number(raw.x ?? 0, -LIMIT, LIMIT), y: number(raw.y ?? 0, -LIMIT, LIMIT),
     rotation: number(raw.rotation ?? 0, -360, 360), profile, material, decals,
     ...(raw.kind === "fairing" ? { kind: "fairing" } : {}),

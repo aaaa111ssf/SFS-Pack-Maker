@@ -861,27 +861,83 @@ export function createViewport(canvas, renderer, editor) {
     }
   }
 
+  // 贴图按层颜色染一遍，缓存起来复用
+  function tintedFlame(image, color, alpha) {
+    if (!image?.naturalWidth) return null;
+    const key = color + "|" + alpha;
+    let cache = tintedFlame.cache ??= new WeakMap();
+    let byColor = cache.get(image);
+    if (!byColor) cache.set(image, byColor = new Map());
+    if (byColor.has(key)) return byColor.get(key);
+    const canvas = document.createElement("canvas");
+    canvas.width = image.naturalWidth;
+    canvas.height = image.naturalHeight;
+    const paint = canvas.getContext("2d");
+    paint.drawImage(image, 0, 0);
+    paint.globalCompositeOperation = "multiply";
+    paint.fillStyle = color;
+    paint.fillRect(0, 0, canvas.width, canvas.height);
+    paint.globalCompositeOperation = "destination-in";
+    paint.drawImage(image, 0, 0);
+    paint.globalCompositeOperation = "source-over";
+    byColor.set(key, { canvas, alpha });
+    return byColor.get(key);
+  }
+
+  function flameImageFor(layer) {
+    const key = layer.data ? "data:" + layer.data.length + ":" + layer.data.slice(-32) : layer.texture;
+    let image = flameImages.get(key);
+    if (!image) {
+      image = new Image();
+      image.addEventListener("load", redraw, { once: true });
+      image.src = layer.data || ("./assets/engine-flames/" + (layer.texture || "exaust_sharp_2") + ".png");
+      flameImages.set(key, image);
+    }
+    return image;
+  }
+
   function drawEngineFlames(preview) {
     if (!preview?.flames.length) return;
-    let texture = flameImages.get(preview.style);
-    if (!texture) {
-      texture = new Image();
-      texture.addEventListener("load", redraw, { once: true });
-      texture.src = "./assets/engine-flames/" + preview.style + ".png";
-      flameImages.set(preview.style, texture);
+    const layers = preview.flameLayers?.length ? preview.flameLayers : null;
+    let texture = null;
+    if (!layers) {
+      texture = flameImages.get(preview.style);
+      if (!texture) {
+        texture = new Image();
+        texture.addEventListener("load", redraw, { once: true });
+        texture.src = "./assets/engine-flames/" + preview.style + ".png";
+        flameImages.set(preview.style, texture);
+      }
+      if (!texture.naturalWidth) return;
     }
-    if (!texture.naturalWidth) return;
     for (const { pivot, exit, width: nozzleWidth } of preview.flames) {
       const plumeWidth = (nozzleWidth ?? preview.nozzleWidth) * view.scale;
-      const width = plumeWidth * preview.widthScale;
-      const height = plumeWidth * (texture.naturalHeight / texture.naturalWidth) * preview.lengthScale;
       const base = pivot ?? exit;
       const screen = toScreen(base.x, base.y);
       ctx.save();
       ctx.translate(screen.x, screen.y);
       if (pivot) ctx.rotate(-radians(preview.angle));
       ctx.translate((exit.x - base.x) * view.scale, (base.y - exit.y) * view.scale);
-      ctx.drawImage(texture, -width / 2, 0, width, height);
+      if (!layers) {
+        const width = plumeWidth * preview.widthScale;
+        const height = plumeWidth * (texture.naturalHeight / texture.naturalWidth) * preview.lengthScale;
+        ctx.drawImage(texture, -width / 2, 0, width, height);
+      } else {
+        // 自定义图层：按同样的尺寸/偏移/颜色逐层叠上去
+        for (const layer of layers) {
+          const image = flameImageFor(layer);
+          if (!image.naturalWidth) continue;
+          const paint = tintedFlame(image, layer.color ?? "#ffffff", layer.alpha ?? 1);
+          if (!paint) continue;
+          const width = plumeWidth * preview.widthScale * (layer.width ?? 1);
+          const height = plumeWidth * preview.lengthScale * (layer.length ?? 1);
+          const offsetX = (layer.offsetX ?? 0) * width;
+          const offsetY = (layer.offsetY ?? 0) * height;
+          ctx.globalAlpha = paint.alpha;
+          ctx.drawImage(paint.canvas, -width / 2 + offsetX, offsetY, width, height);
+        }
+        ctx.globalAlpha = 1;
+      }
       ctx.restore();
     }
   }
