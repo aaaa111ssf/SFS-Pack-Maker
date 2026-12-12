@@ -17,6 +17,10 @@ data = json.loads(Path('/input.json').read_text(encoding='utf-8'))
 bundle, tracks = build_pack(data, Path('/vendor/template.pack'))
 bundle_before = len(bundle)
 
+# 模板是 Unity 6000.2 打包的，游戏是 6000.1.17f1：等长改掉版本串，免得被当成"更新版本"拒载
+if b'6000.2.10f1' in bundle:
+    bundle = bundle.replace(b'6000.2.10f1', b'6000.1.17f1', 1)
+
 if compressed:
     try:
         import UnityPy
