@@ -376,6 +376,7 @@ async function boot() {
   const result = await fetch("./catalog.json");
   if (!result.ok) throw new Error("未找到官方贴图目录");
   const catalog = await result.json();
+  const partsCatalog = await (await fetch("./blueprint-parts.json")).json();
   let viewport, solarEditor, sequenceEditor, assemblyList, actionGroupPanel, recoveryPanel;
   const renderer = createRenderer(catalog, { onInvalidate: () => viewport?.redraw() });
   const history = makeHistory(catalog, message);
@@ -1563,6 +1564,12 @@ async function boot() {
     });
   }
 
+  // 新建零件用官方零件模板的尺寸和名字
+  function stockPartTemplate() {
+    const select = $("component-template");
+    return partsCatalog[Number(select?.value)] ?? null;
+  }
+
   function addComponent() {
     if (doc().parts.length >= MAX_PROJECT_PARTS) return message(`一个项目最多 ${MAX_PROJECT_PARTS} 个油箱`);
     viewport.cancel();
@@ -1575,8 +1582,10 @@ async function boot() {
       const components = (project.components ??= []);
       let suffix = components.length + 1;
       while (components.some((item) => item.name === "零件 " + suffix)) suffix++;
-      tank = createTank(catalog, { name: "油箱 1", x: clamp(x, -LIMIT, LIMIT),
-        y: previous ? 0 : clamp(center.y, -LIMIT, LIMIT) });
+      const template = stockPartTemplate();
+      tank = createTank(catalog, { name: template?.label ?? "油箱 1",
+        width: template?.w, height: template?.h,
+        x: clamp(x, -LIMIT, LIMIT), y: previous ? 0 : clamp(center.y, -LIMIT, LIMIT) });
       component = componentFromParts("零件 " + suffix, [tank]);
       project.parts.push(tank);
       components.push(component);
@@ -2513,8 +2522,9 @@ async function boot() {
 
   function enginePreviewState() {
     const component = editingComponent();
-    const engine = component?.gameModules?.engine;
-    if (!engine || modulesPanel.selectedKind() !== "engine" || hiddenComponentIds(doc()).has(component.id)) return;
+    const kind = modulesPanel.selectedKind();
+    const engine = component?.gameModules?.[kind === "booster" ? "booster" : "engine"];
+    if (!engine || (kind !== "engine" && kind !== "booster") || hiddenComponentIds(doc()).has(component.id)) return;
     const points = engine.gimbalPoints ?? [];
     const subject = flamePreview ? componentProject(doc(), component) : null;
     const bounds = subject && renderer.bounds(subject);
@@ -4186,6 +4196,20 @@ async function boot() {
   }
   $("group-rotate-back").onclick = () => { const group = activeGroup(); if (group) rotateSelectedGroup(group.rotation - 90); };
   $("group-rotate-forward").onclick = () => { const group = activeGroup(); if (group) rotateSelectedGroup(group.rotation + 90); };
+  const templateSelect = $("component-template");
+  const groups = new Map();
+  partsCatalog.forEach((part, index) => {
+    const label = part.categoryLabel || "其他";
+    if (!groups.has(label)) groups.set(label, templateSelect.appendChild(document.createElement("optgroup")));
+    const group = groups.get(label);
+    group.label = label;
+    const option = document.createElement("option");
+    option.value = String(index);
+    option.textContent = part.label || part.id;
+    group.append(option);
+  });
+  const tankIndex = partsCatalog.findIndex(part => part.id === "Fuel Tank" || part.label === "油箱");
+  if (tankIndex >= 0) templateSelect.value = String(tankIndex);
   $("component-add").onclick = addComponent;
   $("component-game-modules").onclick = () => revealComponentPanel(modulesPanel, "game-module-panel");
   $("component-refresh").onclick = () => {

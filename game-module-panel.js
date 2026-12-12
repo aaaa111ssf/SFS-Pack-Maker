@@ -121,23 +121,9 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     flameLayerAdd = $("flame-layer-add"), flameLayerCount = $("flame-layer-count");
   const deflection = $("flame-deflection"), deflectionValue = $("flame-deflection-value");
   Object.entries(FLAME_STYLES).forEach(([style, name]) => flameStyle.add(new Option(name, style)));
-  flameStyle.onchange = () => {
-    const module = selectedModule();
-    if (module?.kind !== "engine") return;
-    const style = flameStyle.value;
-    if (FLAME_PRESETS[style]) {
-      // 预设：直接铺一套图层，之后还能自己微调
-      updateModule("engine", { flame: { ...module.flame, style: "custom",
-        layers: FLAME_PRESETS[style].layers.map((layer) => ({ ...layer })) } });
-      return;
-    }
-    const layers = flameLayersOf(module);
-    updateModule("engine", { flame: { ...module.flame, style, preset: undefined,
-      layers: style === "custom" && !layers.length ? [{ ...DEFAULT_FLAME_LAYER }] : layers } });
-  };
   flameLayerAdd.onclick = () => {
     const module = selectedModule();
-    if (module?.kind !== "engine") return;
+    if (module?.kind !== "engine" && module?.kind !== "booster") return;
     const layers = flameLayersOf(module);
     if (layers.length >= MAX_FLAME_LAYERS) return;
     writeFlameLayers([...layers, { ...DEFAULT_FLAME_LAYER }]);
@@ -649,7 +635,15 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
 
   function editFlame(key, value) {
     const module = selectedModule();
-    if (module?.kind === "engine") updateModule("engine", { flame: { ...module.flame, [key]: value } });
+    if (module?.kind === "engine" || module?.kind === "booster") {
+      const flame = { ...module.flame, [key]: value };
+      if (key === "style" && value === "custom" && !flame.layers?.length) {
+        flame.layers = [{ ...DEFAULT_FLAME_LAYER }];
+      }
+      updateModule(selectedKind(), { flame });
+      // 模块列表重建后要重新拉一次详情，不然尾焰面板还显示旧值
+      setTimeout(refreshDetails, 0);
+    }
   }
 
   function commitFlameScale(key, control, value) {
@@ -672,7 +666,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
   function writeFlameLayers(layers) {
     const module = selectedModule();
     if (module?.kind !== "engine") return;
-    updateModule("engine", { flame: { ...module.flame, style: "custom", preset: undefined, layers } });
+    updateModule(selectedKind() ?? "engine", { flame: { ...module.flame, style: "custom", preset: undefined, layers } });
   }
 
   function flameLayerRow(module, layer, index, total) {
@@ -828,7 +822,7 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
   }
 
   function refreshFlame(module) {
-    flame.hidden = module?.kind !== "engine";
+    flame.hidden = !(module?.kind === "engine" || module?.kind === "booster");
     if (flame.hidden) return;
 
     const settings = module.flame;

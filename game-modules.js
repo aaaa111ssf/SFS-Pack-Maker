@@ -377,9 +377,9 @@ export function normalizeGameModule(kind, raw = {}) {
     if (typeof raw.jettison !== "boolean") throw new Error("整流罩抛离设置无效");
     module.jettison = raw.jettison;
   }
-  if (kind === "engine") {
+  if (kind === "engine" || kind === "booster") {
     normalizeEngineSettings(raw, module);
-    if (raw.activationGroups !== undefined) {
+    if (kind === "engine" && raw.activationGroups !== undefined) {
       const groups = normalizeEngineActivationGroups(raw.activationGroups, module.gimbalPoints?.length ?? 0);
       if (groups.length) module.activationGroups = groups;
     }
