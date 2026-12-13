@@ -247,6 +247,12 @@
     sizeApp();
   }
 
+  // 手机上年弹窗/输入框聚焦会把整页顶上去，看起来像“界面全乱”，这里钉死
+  function pinScroll() {
+    if (window.scrollX || window.scrollY) window.scrollTo(0, 0);
+  }
+  function onFocusPin() { setTimeout(pinScroll, 30); }
+
   function build() {
     if (dock) return;
     loadWidths();
@@ -280,6 +286,9 @@
       if (event.key === 'Escape') close();
     });
     document.addEventListener('fullscreenchange', syncButtons);
+    document.addEventListener('fullscreenchange', pinScroll);
+    document.addEventListener('scroll', pinScroll, true);
+    document.addEventListener('focusin', onFocusPin, true);
     sizeApp();
   }
 
@@ -287,6 +296,9 @@
     close();
     document.removeEventListener('pointerdown', onOutsidePointer, true);
     window.removeEventListener('sfs-close-drawers', close);
+    document.removeEventListener('scroll', pinScroll, true);
+    document.removeEventListener('focusin', onFocusPin, true);
+    document.removeEventListener('fullscreenchange', pinScroll);
     dock?.remove();
     hint?.remove();
     document.getElementById('sfs-fit')?.remove();

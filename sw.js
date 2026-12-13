@@ -1,5 +1,5 @@
 // 离线缓存：第二次打开几乎不用再下载 14MB 运行时
-const VERSION = 'sfs-web-6';
+const VERSION = 'sfs-web-7';
 const SHELL = './';
 // vendor.zip 会随代码更新，不能当永久不可变缓存；只缓存 pyodide/图标
 const IMMUTABLE = [/\/pyodide\//, /\/icons\//];
