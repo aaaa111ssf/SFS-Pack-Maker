@@ -19,6 +19,14 @@
   }
   function clamp(v) { return Math.max(MIN, Math.min(MAX, v)); }
 
+  function reposition() {
+    var sides = ['left', 'right'];
+    for (var i = 0; i < sides.length; i++) {
+      var grip = grips[sides[i]];
+      if (grip && grip._reposition) grip._reposition();
+    }
+  }
+
   function apply() {
     var ws = document.querySelector('.workspace');
     if (!ws) return;
@@ -26,6 +34,22 @@
     var left = state.left ? clamp(state.left) + 'px' : '224px';
     var right = state.right ? clamp(state.right) + 'px' : '247px';
     ws.style.gridTemplateColumns = '64px ' + left + ' minmax(0, 1fr) ' + right;
+    // 列宽变了，贴边的手柄要跟着挪，不然还停在旧位置
+    requestAnimationFrame(reposition);
+  }
+
+  // 面板折叠/展开、内容变高也会挪位置，交给 ResizeObserver 兜一下
+  var observer = null;
+  function watch() {
+    if (observer || typeof ResizeObserver !== 'function') return;
+    observer = new ResizeObserver(function () { reposition(); });
+    ['.tree-sidebar', '.inspector'].forEach(function (selector) {
+      var el = document.querySelector(selector);
+      if (el) observer.observe(el);
+    });
+  }
+  function unwatch() {
+    if (observer) { observer.disconnect(); observer = null; }
   }
 
   function buildGrip(side) {
@@ -58,6 +82,7 @@
       var dx = e.clientX - drag.x;
       state[side] = clamp(drag.w + (side === 'left' ? dx : -dx));
       apply();
+      if (grip._reposition) grip._reposition();
     });
     function end(e) {
       if (!drag || e.pointerId !== drag.id) return;
@@ -88,10 +113,12 @@
     if (grips.left) return;
     load(); apply();
     buildGrip('left'); buildGrip('right');
+    watch();
   }
   function destroy() {
     ['left', 'right'].forEach(function (s) { grips[s]?.remove(); });
     grips = {};
+    unwatch();
     var ws = document.querySelector('.workspace');
     if (ws) ws.style.gridTemplateColumns = '';
   }
