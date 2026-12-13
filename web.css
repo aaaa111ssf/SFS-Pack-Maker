@@ -322,3 +322,94 @@ html {
 .mod-pack-platforms legend { padding: 0 4px; font-size: 11px; color: var(--muted); }
 .mod-pack-platforms .check-field { min-height: 26px; font-size: 12px; }
 
+
+/* 关于/来源对话框 */
+.about-dialog {
+  width: min(380px, calc(100vw - 32px));
+  max-height: calc(100vh - 40px);
+  overflow: auto;
+  padding: 0;
+  border: 1px solid #2b455c;
+  border-radius: 6px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: 0 12px 40px #050d19c0;
+}
+.about-dialog::backdrop { background: #0a1422d9; }
+.about-dialog .panel-heading {
+  padding: 12px 14px 10px;
+  border-bottom: 1px solid #22364a;
+}
+.about-body { padding: 12px 14px; }
+.about-body { display: grid; gap: 10px; padding: 2px 2px 6px; }
+.about-lead { margin: 0; font-size: 13px; line-height: 1.6; color: var(--ink); }
+.about-list {
+  display: grid; gap: 4px 12px; margin: 0;
+  grid-template-columns: auto minmax(0, 1fr); align-items: baseline;
+  font-size: 12px;
+}
+.about-list dt { color: var(--muted); white-space: nowrap; }
+.about-list dd { margin: 0; min-width: 0; }
+.about-list a { color: #7fd0ff; text-decoration: none; word-break: break-all; }
+.about-list a:hover { text-decoration: underline; }
+.about-note { margin: 2px 0 0; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.about-actions {
+  display: flex; justify-content: flex-end;
+  padding: 10px 14px 12px; border-top: 1px solid #22364a;
+}
+.about-actions .command.primary {
+  min-height: 32px; padding: 0 14px;
+  border: 1px solid #3b6788; border-radius: 4px;
+  background: #274d6a; color: #e6f3ff; font-weight: 600;
+}
+.about-actions .command.primary:hover { background: #2f5b7d; }
+
+/* 强制横屏遮罩 */
+#sfs-force-landscape {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  background: #0a1422f2;
+  -webkit-backdrop-filter: blur(4px);
+  backdrop-filter: blur(4px);
+}
+.sfl-card {
+  display: grid; gap: 12px; justify-items: center; text-align: center;
+  width: min(340px, 100%);
+  padding: 22px 18px;
+  border: 1px solid #33506a;
+  border-radius: 12px;
+  background: #16273a;
+  color: var(--ink);
+}
+.sfl-icon { width: 48px; height: 48px; color: #7fd0ff; }
+.sfl-card p { margin: 0; font-size: 14px; line-height: 1.6; }
+.sfl-card p strong { font-size: 16px; }
+.sfl-actions { display: grid; gap: 8px; width: 100%; }
+.sfl-actions button {
+  min-height: 40px; border-radius: 3px;
+  border: 1px solid #3b6788; background: #274d6a; color: #e6f3ff;
+  font-size: 14px;
+}
+.sfl-actions button.ghost { background: none; border-color: #2b455c; color: var(--muted); }
+.sfl-card small { font-size: 11px; color: var(--muted); line-height: 1.5; }
+
+/* 关于对话框：按钮式跳转 */
+.about-links { display: grid; gap: 6px; }
+.about-links { display: grid; gap: 0; border-top: 1px solid #22364a; }
+.about-link {
+  display: flex; align-items: center; gap: 10px;
+  min-height: 38px; padding: 8px 2px;
+  border: none; border-bottom: 1px solid #1c2e40; border-radius: 0;
+  background: none; color: var(--ink); text-decoration: none;
+  font-size: 13px;
+}
+.about-link:hover .about-link-text { color: #9fd6ff; text-decoration: underline; }
+.about-link-tag {
+  flex: none; width: 88px; font-size: 11px; color: var(--muted);
+}
+.about-link-text { flex: 1 1 auto; min-width: 0; word-break: break-all; color: #cfe2f0; }

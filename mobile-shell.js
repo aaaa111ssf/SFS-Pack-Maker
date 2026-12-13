@@ -6,6 +6,8 @@
   const portraitQuery = window.matchMedia('(orientation: portrait)');
 
   const WIDTH_KEY = 'sfs-drawer-width';
+  // 取词：i18n 有该键就用翻译，否则用中文兜底
+  const L = (key, zh) => { const t = window.sfsI18n && window.sfsI18n.t(key); return t && t !== key ? t : zh; };
   const HINT_KEY = 'sfs-rotate-hint-hidden';
 
   const SIDES = ['left', 'right'];
@@ -148,13 +150,13 @@
       ? '<button type="button" data-fullscreen="1" aria-pressed="false">' +
         '<svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" ' +
         'stroke-linecap="round" stroke-linejoin="round"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5m11-5v5h-5"/></svg>' +
-        '<span>全屏</span></button>'
+        '<span>' + L('drawer.fullscreen','全屏') + '</span></button>'
       : '';
     dock.innerHTML =
       '<button type="button" data-drawer="left" aria-pressed="false">' +
-      '<svg aria-hidden="true"><use href="#i-component"></use></svg><span>零件</span></button>' +
+      '<svg aria-hidden="true"><use href="#i-component"></use></svg><span>' + L('drawer.parts','零件') + '</span></button>' +
       '<button type="button" data-drawer="right" aria-pressed="false">' +
-      '<svg aria-hidden="true"><use href="#i-sliders"></use></svg><span>属性</span></button>' +
+      '<svg aria-hidden="true"><use href="#i-sliders"></use></svg><span>' + L('drawer.props','属性') + '</span></button>' +
       fullscreen;
     dock.addEventListener('click', (event) => {
       const button = event.target.closest('button');
@@ -171,7 +173,7 @@
     const button = document.createElement('button');
     button.type = 'button';
     button.id = 'sfs-fit';
-    button.innerHTML = '<svg aria-hidden="true"><use href="#i-fit"></use></svg><span>适应</span>';
+    button.innerHTML = '<svg aria-hidden="true"><use href="#i-fit"></use></svg><span>' + L('view.fit','适应') + '</span>';
     button.addEventListener('click', () => document.getElementById('zoom-fit')?.click());
     host.append(button);
   }
