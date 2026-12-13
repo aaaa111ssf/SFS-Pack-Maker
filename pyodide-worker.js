@@ -9,7 +9,7 @@ const progress = (text, ratio) => post({ type: 'progress', text, ratio });
 // 导出脚本：把 JSON 喂给 build_pack，产出 .pack
 // compressed=true 时把 lz4 的包体重压成 lzma（体积约小一半，画质不变）
 const EXPORT_PY = `
-import json, base64
+import json, base64, copy
 from pathlib import Path
 from export_assembly import build_pack
 
@@ -44,12 +44,14 @@ def patch_flame_shaders(bundle, platform):
             source = table.get(name)
             if source is None:
                 continue
-            # 只替换平台编译相关的字段，保留原对象的 GUID 和依赖
-            for key in ('compressedBlob', 'compressedLengths', 'decompressedLengths',
-                        'platforms', 'stageCounts', 'offsets', 'm_ShaderIsBaked'):
-                if key in source:
-                    tree[key] = source[key]
-            obj.save_typetree(tree)
+            # 整棵树换成该平台原版：只换 blob 不够，Windows 的关键字/属性数量都不一样，
+            # 解析表和编译产物对不上，Unity 会报 shader is not supported on this GPU
+            new = copy.deepcopy(source)
+            new.setdefault('m_ParsedForm', {})
+            new['m_ParsedForm']['m_Name'] = name
+            for key, value in tree.items():
+                new.setdefault(key, value)
+            obj.save_typetree(new)
             swapped = True
     return bundle_file.save(packer='lz4') if swapped else bundle
 
