@@ -14,12 +14,19 @@
   let panel = null;
   let anchor = null;
 
+  // 视口高度会变（地址栏收起、进全屏），面板要跟着重新摆，否则会跑到屏幕外
+  function reflow() {
+    if (panel && anchor) place(anchor);
+  }
+
   function close() {
     panel?.remove();
     panel = null;
     anchor = null;
     document.removeEventListener('pointerdown', onOutside, true);
     document.removeEventListener('keydown', onKey, true);
+    window.removeEventListener('resize', reflow);
+    window.visualViewport?.removeEventListener('resize', reflow);
   }
 
   function onOutside(event) {
@@ -34,18 +41,20 @@
   }
 
   function place(target) {
+    // visualViewport 才是真正看得见的高度，innerHeight 有时会把地址栏算进去
+    const vh = Math.round(window.visualViewport?.height || window.innerHeight);
     const rect = target.getBoundingClientRect();
     const margin = 8;
     const width = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2);
     panel.style.width = width + 'px';
     panel.style.left = Math.round(Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin)) + 'px';
     // 高度不能超过屏幕，否则横屏矮屏时面板会跑到屏幕外面，选项点不到
-    const height = Math.round(Math.min(window.innerHeight * 0.6, 420, window.innerHeight - margin * 2));
+    const height = Math.round(Math.min(vh * 0.6, 420, vh - margin * 2));
     panel.style.maxHeight = height + 'px';
-    const below = window.innerHeight - rect.bottom - margin;
+    const below = vh - rect.bottom - margin;
     const above = rect.top - margin;
     let top = (below >= 180 || below >= above) ? rect.bottom + 6 : rect.top - height - 6;
-    top = Math.max(margin, Math.min(top, window.innerHeight - height - margin));
+    top = Math.max(margin, Math.min(top, vh - height - margin));
     panel.style.top = Math.round(top) + 'px';
     panel.style.bottom = 'auto';
   }
@@ -62,6 +71,8 @@
     place(target);
     document.addEventListener('pointerdown', onOutside, true);
     document.addEventListener('keydown', onKey, true);
+    window.addEventListener('resize', reflow);
+    window.visualViewport?.addEventListener('resize', reflow);
   }
 
   function pickSelect(select) {
