@@ -1,5 +1,5 @@
 // 离线缓存：第二次打开几乎不用再下载 14MB 运行时
-const VERSION = 'sfs-web-9';
+const VERSION = 'sfs-web-10';
 const SHELL = './';
 // vendor.zip 会随代码更新，不能当永久不可变缓存；只缓存 pyodide/图标
 const IMMUTABLE = [/\/pyodide\//, /\/icons\//];
@@ -68,6 +68,20 @@ self.addEventListener('fetch', (event) => {
         return fresh;
       } catch {
         return (await caches.match(request)) || await fetch(request);
+      }
+    })());
+    return;
+  }
+
+  // 脚本和样式走网络优先：不然发版后第一次打开还是旧界面（弹窗闪、样式乱）
+  if (/\.(js|css)$/.test(url.pathname)) {
+    event.respondWith((async () => {
+      try {
+        const fresh = await fetch(request);
+        if (fresh.ok) (await caches.open(VERSION)).put(request, fresh.clone());
+        return fresh;
+      } catch {
+        return (await caches.match(request)) || fetch(request);
       }
     })());
     return;
