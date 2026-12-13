@@ -79,7 +79,8 @@
   // 抽屉打开时点其他地方收起；事件不拦，画布照样能立刻操作
   function onOutsidePointer(event) {
     if (!anyOpen()) return;
-    if (event.target.closest?.('#sfs-dock, .tree-sidebar, .inspector, .sfs-grip, .sfs-drawer-close, dialog, #sfs-rotate-hint')) return;
+    // 软选择面板挂在 body 上，点它里面的选项不能把抽屉一起收掉
+    if (event.target.closest?.('#sfs-dock, .tree-sidebar, .inspector, .sfs-grip, .sfs-drawer-close, .sfs-soft-picker, dialog, #sfs-rotate-hint')) return;
     close();
   }
 
@@ -254,8 +255,7 @@
     buildFit();
     buildGrip('left');
     buildGrip('right');
-    buildClose('left');
-    buildClose('right');
+    // 关闭按钮原本压在边缘拖拽条上，想拖宽度会误点关掉抽屉；用底部按钮收回就够
     buildHint();
     // 快速双击抽屉空白处也能收起（手机上 dblclick 不一定触发，自己数两下）
     for (const side of SIDES) {

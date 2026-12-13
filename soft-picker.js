@@ -23,7 +23,10 @@
   }
 
   function onOutside(event) {
-    if (panel && !panel.contains(event.target)) close();
+    if (!panel) return;
+    // 点锚点本身不算“外面”，否则刚点开就被自己关掉
+    if (anchor && (event.target === anchor || anchor.contains(event.target))) return;
+    if (!panel.contains(event.target)) close();
   }
 
   function onKey(event) {
@@ -32,18 +35,19 @@
 
   function place(target) {
     const rect = target.getBoundingClientRect();
-    const width = Math.min(Math.max(rect.width, 200), window.innerWidth - 16);
+    const margin = 8;
+    const width = Math.min(Math.max(rect.width, 200), window.innerWidth - margin * 2);
     panel.style.width = width + 'px';
-    panel.style.left = Math.round(Math.min(Math.max(8, rect.left), window.innerWidth - width - 8)) + 'px';
-    const spaceBelow = window.innerHeight - rect.bottom;
-    panel.style.maxHeight = Math.round(Math.min(window.innerHeight * 0.6, 420)) + 'px';
-    if (spaceBelow < 180 && rect.top > spaceBelow) {
-      panel.style.bottom = Math.round(window.innerHeight - rect.top + 6) + 'px';
-      panel.style.top = 'auto';
-    } else {
-      panel.style.top = Math.round(rect.bottom + 6) + 'px';
-      panel.style.bottom = 'auto';
-    }
+    panel.style.left = Math.round(Math.min(Math.max(margin, rect.left), window.innerWidth - width - margin)) + 'px';
+    // 高度不能超过屏幕，否则横屏矮屏时面板会跑到屏幕外面，选项点不到
+    const height = Math.round(Math.min(window.innerHeight * 0.6, 420, window.innerHeight - margin * 2));
+    panel.style.maxHeight = height + 'px';
+    const below = window.innerHeight - rect.bottom - margin;
+    const above = rect.top - margin;
+    let top = (below >= 180 || below >= above) ? rect.bottom + 6 : rect.top - height - 6;
+    top = Math.max(margin, Math.min(top, window.innerHeight - height - margin));
+    panel.style.top = Math.round(top) + 'px';
+    panel.style.bottom = 'auto';
   }
 
   function openFor(target, builder) {
@@ -127,6 +131,14 @@
   }
 
   // 捕获阶段拦下来，别让系统弹全屏选择器
+  // pointerdown 负责开面板；touchstart 只负责压掉安卓原生下拉（原生是在触摸结束时弹的）
+  document.addEventListener('touchstart', (event) => {
+    if (!coarse() || panel?.contains(event.target)) return;
+    const select = event.target.closest('select');
+    const input = event.target.closest('input[type="color"]');
+    if ((select && !select.disabled) || (input && !input.disabled)) event.preventDefault();
+  }, { capture: true, passive: false });
+
   document.addEventListener('pointerdown', (event) => {
     if (!coarse() || panel?.contains(event.target)) return;
     const select = event.target.closest('select');

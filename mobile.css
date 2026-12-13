@@ -232,6 +232,24 @@ html, body {
   .toolrail { padding-left: max(2px, env(safe-area-inset-left)); }
 }
 
+/* 矮横屏里的欢迎弹窗：按钮固定在下边，正文自己滚，不会被挤出屏幕 */
+@media (max-height: 520px) {
+  .about-dialog {
+    display: flex;
+    flex-direction: column;
+    max-height: calc(100dvh - 16px);
+  }
+  .about-dialog .panel-heading { padding: 8px 12px 6px; }
+  .about-dialog .about-body { flex: 1 1 auto; min-height: 0; overflow: auto; }
+  .about-dialog .about-actions {
+    position: sticky;
+    bottom: 0;
+    padding: 8px 12px calc(8px + env(safe-area-inset-bottom, 0px));
+    background: var(--panel);
+  }
+  .about-dialog .about-actions .command.primary { min-height: 36px; width: 100%; }
+}
+
 /* ---- 抽屉边缘拖拽条 / 收起按钮 / 横屏建议 ---- */
 @media (max-width: 760px), (pointer: coarse) {
   .sfs-grip {
@@ -281,8 +299,9 @@ html, body {
     bottom: calc(92px + env(safe-area-inset-bottom, 0px));
   }
   .sfs-drawer-close svg { width: 16px; height: 16px; }
-  .sfs-drawer-close[data-side="left"] { left: calc(var(--sfs-left-w, 300px) - 19px); }
-  .sfs-drawer-close[data-side="right"] { right: calc(var(--sfs-right-w, 300px) - 19px); }
+  /* 往抽屉里收 41px，别压在边缘拖拽条上，否则想拖宽度会点到关闭 */
+  .sfs-drawer-close[data-side="left"] { left: calc(var(--sfs-left-w, 300px) - 60px); }
+  .sfs-drawer-close[data-side="right"] { right: calc(var(--sfs-right-w, 300px) - 60px); }
   body.sfs-drawer-left .sfs-drawer-close[data-side="left"],
   body.sfs-drawer-right .sfs-drawer-close[data-side="right"] { display: flex; }
 

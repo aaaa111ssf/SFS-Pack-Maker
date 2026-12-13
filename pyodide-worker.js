@@ -52,6 +52,50 @@ def patch_flame_shaders(bundle, platform):
             obj.save_typetree(tree)
             swapped = True
     return bundle_file.save(packer='lz4') if swapped else bundle
+
+# 供体贴图来自安卓包，ETC 压缩贴图在 win/ios/mac 上解不出来（游戏日志会报
+# Failed to decompress ... ETC），换成 native_assets 里的未压缩 PNG 重写
+def patch_portable_textures(bundle, platform):
+    if platform == 'android':
+        return bundle
+    import UnityPy
+    from PIL import Image
+    from UnityPy.enums import TextureFormat
+    env = UnityPy.load(bundle)
+    bundle_file = next((f for f in env.files.values() if hasattr(f, 'files')), None)
+    if bundle_file is None:
+        return bundle
+    cache, changed = {}, False
+    for sf in getattr(bundle_file, 'files', {}).values():
+        for obj in getattr(sf, 'objects', {}).values():
+            if obj.type.name != 'Texture2D':
+                continue
+            data = obj.read()
+            try:
+                fmt = TextureFormat(int(data.m_TextureFormat)).name
+            except Exception:
+                continue
+            # 安卓认 ETC/ASTC，苹果认 PVRTC/ASTC，其余平台只认未压缩或 BC
+            if fmt.startswith('ETC') or fmt.startswith('EAC'):
+                bad = True
+            elif fmt.startswith('PVRTC') or fmt.startswith('ASTC'):
+                bad = platform != 'ios'
+            else:
+                bad = False
+            if not bad:
+                continue
+            path = Path('/vendor/native_assets') / (str(data.m_Name) + '.png')
+            if not path.exists():
+                continue
+            if data.m_Name not in cache:
+                cache[data.m_Name] = Image.open(path).convert('RGBA')
+            img = cache[data.m_Name]
+            if (data.m_Width, data.m_Height) != img.size:
+                continue
+            data.set_image(img, target_format=4)  # 4 = RGBA32
+            data.save()
+            changed = True
+    return bundle_file.save(packer='lz4') if changed else bundle
 bundle_before, tracks, packed = 0, 0, False
 result = {}
 
@@ -73,6 +117,8 @@ for platform in platforms:
         bundle = bundle.replace(b'6000.2.10f1', b'6000.1.17f1')
     # 尾焰 shader 换成该平台编译的版本，不然非安卓会变粉红
     bundle = patch_flame_shaders(bundle, _PLATFORM_ALIAS.get(platform, platform))
+    # 压缩贴图换成未压缩，非安卓才解得开
+    bundle = patch_portable_textures(bundle, _PLATFORM_ALIAS.get(platform, platform))
     if compressed:
         try:
             import UnityPy
