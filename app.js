@@ -1574,10 +1574,11 @@ async function boot() {
       wrapExistingParts(project);
       const components = (project.components ??= []);
       let suffix = components.length + 1;
-      while (components.some((item) => item.name === "零件 " + suffix)) suffix++;
-      tank = createTank(catalog, { name: "油箱 1",
+      const partPrefix = (window.sfsDefaultName ? window.sfsDefaultName("part") : "零件 ");
+      while (components.some((item) => item.name === partPrefix + suffix)) suffix++;
+      tank = createTank(catalog, { name: window.sfsDefaultName ? window.sfsDefaultName("tank1") : "油箱 1",
         x: clamp(x, -LIMIT, LIMIT), y: previous ? 0 : clamp(center.y, -LIMIT, LIMIT) });
-      component = componentFromParts("零件 " + suffix, [tank]);
+      component = componentFromParts(partPrefix + suffix, [tank]);
       project.parts.push(tank);
       components.push(component);
       placeComponents(project, [component], previous, renderer.bounds(tank));
@@ -4473,7 +4474,7 @@ async function boot() {
     intensityBefore = null;
     refresh();
   };
-  $("project-name").onchange = (e) => change(() => { doc().name = e.target.value.trim().slice(0, 80) || "未命名零件"; });
+  $("project-name").onchange = (e) => change(() => { doc().name = e.target.value.trim().slice(0, 80) || (window.sfsDefaultName ? window.sfsDefaultName("unnamed") : "未命名零件"); });
   function openProject(project, description, referenceImage) {
     assemblyList.cancelRename();
     solarEditor.close();

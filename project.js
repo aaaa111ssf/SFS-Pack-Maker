@@ -2,6 +2,8 @@ import { filterSequenceSteps, normalizeAnimation } from "./solar-model.js";
 import { GIMBAL_ARTWORK_FIELDS, MIN_ATTACHMENT_EDGE_WIDTH, normalizeAttachments, normalizeGameModules,
   toComponentWorld } from "./game-modules.js";
 
+// 默认名随语言变；没加载 i18n 就回退中文
+const dn = (key, zh) => (typeof window !== 'undefined' && window.sfsDefaultName ? window.sfsDefaultName(key) : zh);
 export const LIMIT = 200;
 export const MIN_INTERVAL = .01;
 export const MAX_IMAGE_BYTES = 768 * 1024;
@@ -43,7 +45,7 @@ export function createTank(catalog, options = {}) {
   const width = number(options.width ?? (pipe ? .32 : catalog.default.width ?? 2), .02, LIMIT);
   const height = number(options.height ?? (fairing ? 1 : pipe ? 2 : catalog.default.height ?? 4), MIN_INTERVAL, LIMIT);
   return setPipeShape({
-    id: createId(), name: label(options.name, fairing ? "整流罩" : panel ? "面片" : "油箱零件"),
+    id: createId(), name: label(options.name, fairing ? dn("fairing", "整流罩") : panel ? dn("panel", "面片") : dn("tank", "油箱零件")),
     x: number(options.x ?? 0, -LIMIT, LIMIT), y: number(options.y ?? 0, -LIMIT, LIMIT),
     rotation: number(options.rotation ?? 0, -360, 360),
     profile: [{ id: createId(), y: 0, width }, { id: createId(), y: height, width }],
@@ -1399,7 +1401,7 @@ function normalizePart(raw, catalog, getId) {
   }
   const panelMasks = raw.kind === "panel" ? normalizePanelMasks(raw.panelMasks) : [];
   return setPipeShape({
-    id, name: label(raw.name, raw.kind === "fairing" ? "整流罩" : "未命名零件"),
+    id, name: label(raw.name, raw.kind === "fairing" ? dn("fairing", "整流罩") : dn("unnamed", "未命名零件")),
     ...(typeof raw.description === "string" && raw.description.trim() ? { description: raw.description.trim().slice(0, 200) } : {}),
     ...(Number.isFinite(raw.mass) && raw.mass > 0 ? { mass: raw.mass } : {}),
     ...(raw.noCollision === true ? { noCollision: true } : {}),

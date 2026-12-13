@@ -5,8 +5,8 @@
   var KEY = 'sfs-lang';
   var DICT = {
     // 顶栏
-    'app.title': { zh: '零件贴图编辑器', en: 'Part Editor' },
-    'app.subtitle': { zh: '航天模拟器', en: 'Spaceflight Simulator' },
+    'app.title': { zh: 'Pack 模组制作器', en: 'Pack Mod Maker' },
+    'app.subtitle': { zh: 'SFS-Pack-Maker', en: 'SFS-Pack-Maker' },
     'mode.mod': { zh: 'MOD 制作', en: 'MOD' },
     'top.project': { zh: '项目', en: 'Project' },
     'top.open': { zh: '打开', en: 'Open' },
@@ -206,12 +206,82 @@
     }
     var buttons = document.querySelectorAll('[data-lang-current]');
     for (var j = 0; j < buttons.length; j++) buttons[j].textContent = lang === 'en' ? 'EN' : '中';
+    applyDom(document.body);
+  }
+
+  // ---- 自动文本映射：扫描 DOM，按短语库替换（原文缓存，可切回） ----
+  var PHRASES = window.SFS_PHRASES || {};
+  var textOrigin = new WeakMap();   // 文本节点 -> 原始中文
+  var attrOrigin = new WeakMap();   // 元素 -> { attr: 原始中文 }
+  var ATTRS = ['title', 'aria-label', 'placeholder'];
+
+  function translate(zh) {
+    if (zh == null) return null;
+    var key = zh.replace(/\s+/g, ' ').trim();
+    if (!key) return null;
+    var hit = PHRASES[key];
+    return hit != null ? hit : null;
+  }
+
+  function applyTextNode(node) {
+    var orig = textOrigin.get(node);
+    if (orig === undefined) {
+      orig = node.nodeValue;
+      // 只缓存含中文的
+      if (!/[\u4e00-\u9fff]/.test(orig)) return;
+      textOrigin.set(node, orig);
+    }
+    var target = lang === 'en' ? (translate(orig) || orig) : orig;
+    if (node.nodeValue !== target) node.nodeValue = target;
+  }
+
+  function applyAttrs(el) {
+    for (var i = 0; i < ATTRS.length; i++) {
+      var attr = ATTRS[i];
+      var val = el.getAttribute && el.getAttribute(attr);
+      if (!val || !/[\u4e00-\u9fff]/.test(val)) continue;
+      var map = attrOrigin.get(el);
+      if (!map) { map = {}; attrOrigin.set(el, map); }
+      if (map[attr] === undefined) map[attr] = val;
+      var orig = map[attr];
+      var target = lang === 'en' ? (translate(orig) || orig) : orig;
+      if (el.getAttribute(attr) !== target) el.setAttribute(attr, target);
+    }
+  }
+
+  function applyDom(root) {
+    if (!root) return;
+    // 跳过已被 data-i18n 管理的元素，避免冲突
+    if (root.nodeType === 1 && root.hasAttribute && root.hasAttribute('data-i18n')) {
+      // 仍处理其属性提示
+      applyAttrs(root);
+      return;
+    }
+    if (root.nodeType === 3) { applyTextNode(root); return; }
+    if (root.nodeType === 1) applyAttrs(root);
+    var walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+      acceptNode: function (n) {
+        if (n.nodeType === 1) {
+          var tag = n.tagName;
+          if (tag === 'SCRIPT' || tag === 'STYLE') return NodeFilter.FILTER_REJECT;
+          if (n.hasAttribute('data-i18n')) { applyAttrs(n); return NodeFilter.FILTER_REJECT; }
+          applyAttrs(n);
+        }
+        return NodeFilter.FILTER_ACCEPT;
+      }
+    });
+    var node;
+    while ((node = walker.nextNode())) {
+      if (node.nodeType === 3) applyTextNode(node);
+    }
   }
 
   function setLang(next) {
     lang = next === 'en' ? 'en' : 'zh';
     try { localStorage.setItem(KEY, lang); } catch (e) { /* 忽略 */ }
     apply();
+    // 面板里有些文本在渲染后不再变动，全量扫一遍确保切换到位
+    applyDom(document.body);
     window.dispatchEvent(new CustomEvent('sfs-lang-change', { detail: lang }));
   }
 
@@ -219,12 +289,43 @@
     setLang(lang === 'en' ? 'zh' : 'en');
   }
 
+  // 默认零件名：随当前语言变
+  var NAMES = {
+    tank: { zh: '油箱零件', en: 'Tank Part' },
+    tank1: { zh: '油箱 1', en: 'Tank 1' },
+    part: { zh: '零件 ', en: 'Part ', },
+    unnamed: { zh: '未命名零件', en: 'Untitled Part' },
+    fairing: { zh: '整流罩', en: 'Fairing' },
+    panel: { zh: '面片', en: 'Panel' },
+    rocket: { zh: '空白火箭', en: 'Empty Rocket' },
+    unnamedRocket: { zh: '未命名火箭', en: 'Untitled Rocket' }
+  };
+  function name(key) {
+    var item = NAMES[key];
+    if (!item) return key;
+    return item[lang] || item.zh;
+  }
+  window.sfsDefaultName = name;
+
   // 对外：别的脚本要用 t() 或读取当前语言
-  window.sfsI18n = { t: t, lang: function () { return lang; }, setLang: setLang, toggle: toggle, apply: apply };
+  window.sfsI18n = { t: t, lang: function () { return lang; }, setLang: setLang, toggle: toggle, apply: apply, applyDom: applyDom };
 
   function boot() {
     lang = preferred();
     apply();
+    // 动态渲染的面板：监听新增节点，自动翻译
+    if (window.MutationObserver) {
+      var observer = new MutationObserver(function (records) {
+        for (var i = 0; i < records.length; i++) {
+          var added = records[i].addedNodes;
+          for (var k = 0; k < added.length; k++) {
+            if (added[k].nodeType === 3) applyTextNode(added[k]);
+            else if (added[k].nodeType === 1) applyDom(added[k]);
+          }
+        }
+      });
+      observer.observe(document.body, { childList: true, subtree: true });
+    }
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot);
