@@ -322,9 +322,3 @@ html {
 .mod-pack-platforms legend { padding: 0 4px; font-size: 11px; color: var(--muted); }
 .mod-pack-platforms .check-field { min-height: 26px; font-size: 12px; }
 
-.component-template {
-  min-width: 110px;
-  max-width: 160px;
-  min-height: 28px;
-  font-size: 12px;
-}

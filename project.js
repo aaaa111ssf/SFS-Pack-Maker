@@ -55,32 +55,6 @@ export function createTank(catalog, options = {}) {
   }, options);
 }
 
-// 按官方零件模板造外形：只有 w/h/shape，用不同截面近似原型
-export function createStockPart(catalog, template, options = {}) {
-  const width = number(template?.w ?? catalog.default?.width ?? 2, .02, LIMIT);
-  const height = number(template?.h ?? catalog.default?.height ?? 4, MIN_INTERVAL, LIMIT);
-  const shape = template?.shape ?? "tank";
-  const panel = shape === "solar";
-  const part = createTank(catalog, {
-    ...options,
-    name: options.name ?? template?.label ?? template?.id ?? "原版零件",
-    width, height,
-    kind: shape === "fairing" ? "fairing" : panel ? "panel" : undefined,
-  });
-  const steps = {
-    tank: [[0, 1], [1, 1]],
-    separator: [[0, 1], [.12, 1], [.88, 1], [1, 1]],
-    generic: [[0, 1], [1, 1]],
-    fairing: [[0, 1], [.7, .7], [1, .22]],
-    engine: [[0, .6], [.35, 1], [1, .45]],
-    capsule: [[0, .4], [.2, .85], [.5, 1], [.8, .85], [1, .4]],
-    wheel: [[0, .2], [.15, .7], [.5, 1], [.85, .7], [1, .2]],
-    solar: [[0, 1], [1, 1]],
-  }[shape] ?? [[0, 1], [1, 1]];
-  part.profile = steps.map(([at, scale]) => ({ id: createId(), y: at * height, width: width * scale }));
-  return part;
-}
-
 export function newProject(catalog) {
   const tank = createTank(catalog);
   return { version: 2, name: tank.name, parts: [tank] };
