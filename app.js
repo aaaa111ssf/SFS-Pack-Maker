@@ -408,7 +408,8 @@ async function boot() {
   });
   const modulesPanel = createGameModulePanel({
     addModule(kind) {
-      const component = editingComponent();
+      // 没选中装配时退回“当前零件所在的装配”，手机上常出现 selection 为空的情况
+      const component = editingComponent() ?? currentComponent();
       if (!component || Object.hasOwn(component.gameModules ?? {}, kind)) return;
       change(() => { (component.gameModules ??= {})[kind] = normalizeGameModule(kind); }, "已添加零件功能");
     },
@@ -523,7 +524,7 @@ async function boot() {
 
   // 删掉某个游戏功能（面板和属性列表共用同一套撤销逻辑）
   function removeComponentModule(kind) {
-    const component = activeComponent();
+    const component = activeComponent() ?? editingComponent() ?? currentComponent();
     if (!component?.gameModules?.[kind]) return;
     change(() => {
       delete component.gameModules[kind];
