@@ -15,6 +15,43 @@ from export_assembly import build_pack
 
 data = json.loads(Path('/input.json').read_text(encoding='utf-8'))
 platforms = json.loads(platforms_json)
+
+# 尾焰 shader 是从 Android donor 复制的，其它平台要换成自己编译的版本，否则粉红
+_shader_cache = {}
+def _platform_shaders():
+    if not _shader_cache:
+        raw = Path('/vendor/native_assets/platform-shaders.json')
+        if raw.exists():
+            _shader_cache.update(json.loads(raw.read_text(encoding='utf-8')))
+    return _shader_cache
+
+def patch_flame_shaders(bundle, platform):
+    table = _platform_shaders().get(platform)
+    if not table:
+        return bundle
+    import UnityPy
+    env = UnityPy.load(bundle)
+    bundle_file = next((f for f in env.files.values() if hasattr(f, 'files')), None)
+    if bundle_file is None:
+        return bundle
+    swapped = False
+    for sf in getattr(bundle_file, 'files', {}).values():
+        for obj in getattr(sf, 'objects', {}).values():
+            if obj.type.name != 'Shader':
+                continue
+            tree = obj.read_typetree()
+            name = str((tree.get('m_ParsedForm') or {}).get('m_Name'))
+            source = table.get(name)
+            if source is None:
+                continue
+            # 只替换平台编译相关的字段，保留原对象的 GUID 和依赖
+            for key in ('compressedBlob', 'compressedLengths', 'decompressedLengths',
+                        'platforms', 'stageCounts', 'offsets', 'm_ShaderIsBaked'):
+                if key in source:
+                    tree[key] = source[key]
+            obj.save_typetree(tree)
+            swapped = True
+    return bundle_file.save(packer='lz4') if swapped else bundle
 bundle_before, tracks, packed = 0, 0, False
 result = {}
 
@@ -25,6 +62,7 @@ TEMPLATES = {
     'ios': ('IOS_Build', '/vendor/native_assets/template-ios.pack'),
     'mac': ('MacBuild', '/vendor/native_assets/template-mac.pack'),
 }
+_PLATFORM_ALIAS = {'android': 'android', 'win': 'windows', 'ios': 'ios', 'mac': 'mac'}
 for platform in platforms:
     key, template = TEMPLATES[platform]
     bundle, count = build_pack(data, Path(template))
@@ -33,6 +71,8 @@ for platform in platforms:
     # 游戏是 6000.1.17f1，模板版本更新时等长改回去
     if b'6000.2.10f1' in bundle:
         bundle = bundle.replace(b'6000.2.10f1', b'6000.1.17f1')
+    # 尾焰 shader 换成该平台编译的版本，不然非安卓会变粉红
+    bundle = patch_flame_shaders(bundle, _PLATFORM_ALIAS.get(platform, platform))
     if compressed:
         try:
             import UnityPy
