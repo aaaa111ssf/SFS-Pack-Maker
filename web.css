@@ -474,3 +474,15 @@ select, input.text-field { min-width: 0; max-width: 100%; }
 .component-create-controls :is(.component-game-modules, .component-attachments) {
   grid-column: 1 / -1;
 }
+
+/* 导出进度条 */
+.mod-pack-progress { display: grid; gap: 4px; margin: 6px 0 2px; }
+.mod-pack-progress-bar {
+  height: 6px; border-radius: 3px; overflow: hidden;
+  background: #10202f; border: 1px solid #2b455c;
+}
+.mod-pack-progress-bar > i {
+  display: block; height: 100%; width: 0%;
+  background: #4aa8e0; transition: width .25s ease;
+}
+.mod-pack-progress-text { font-size: 11px; color: var(--muted); }

@@ -3640,8 +3640,6 @@ async function boot() {
     refreshActivationView();
     $("component-rename").disabled = !renameCandidate();
     $("component-remove").disabled = !component;
-    $("component-json-export").disabled = !family.some(item => item.memberIds.length);
-    $("component-png-export").disabled = exportingPng || !component?.memberIds.length;
     refreshBatchControls(multiple || group, pickedIds);
     $("properties-station").hidden = !station;
     $("properties-decal").hidden = !decal;
@@ -4613,7 +4611,7 @@ async function boot() {
     downloadJson(project);
     message("已保存零件 JSON");
   }
-  $("part-json-export").onclick = $("component-json-export").onclick = savePartJson;
+  $("part-json-export").onclick = savePartJson;
   let exportingPng = false;
   async function exportPng(scope = "project") {
     if (exportingPng) return;
@@ -4658,7 +4656,7 @@ async function boot() {
       }
     }
     exportingPng = true;
-    $("png-export").disabled = $("part-png-export").disabled = $("component-png-export").disabled = true;
+    $("png-export").disabled = $("part-png-export").disabled = true;
     try {
       message("正在生成 PNG" + densityNote);
       await renderer.readyFor(subject);
@@ -4679,12 +4677,10 @@ async function boot() {
     finally {
       exportingPng = false;
       $("png-export").disabled = $("part-png-export").disabled = false;
-      $("component-png-export").disabled = !activeComponent()?.memberIds.length;
     }
   }
   $("png-export").onclick = () => exportPng();
   $("part-png-export").onclick = () => exportPng("part");
-  $("component-png-export").onclick = () => exportPng("component");
 
   document.addEventListener("copy", onCopy);
   document.addEventListener("paste", onPaste);

@@ -58,6 +58,10 @@
     worker.onmessage = ({ data }) => {
       if (data.type === 'progress') {
         chipState(data.text, data.ratio, engineReady ? 'ready' : 'loading');
+        // 导出对话框开着时同步进度条
+        if (!document.getElementById('mod-pack-progress')?.hidden) {
+          packProgress(data.ratio, data.text);
+        }
       } else if (data.type === 'ready') {
         engineReady = true;
         chip.classList.remove('is-hidden');
@@ -183,6 +187,19 @@
     return parts.join(' · ');
   }
 
+  // 导出进度条
+  function packProgress(ratio, text) {
+    const box = document.getElementById('mod-pack-progress');
+    const bar = box?.querySelector('.mod-pack-progress-bar > i');
+    const label = box?.querySelector('.mod-pack-progress-text');
+    if (!box) return;
+    if (ratio == null && !text) { box.hidden = true; return; }
+    box.hidden = false;
+    const pct = Math.max(0, Math.min(1, ratio ?? 0));
+    if (bar) bar.style.width = (pct * 100).toFixed(0) + '%';
+    if (label && text != null) label.textContent = text;
+  }
+
   // 导出结果回写到对话框状态栏
   function packStatus(text, state) {
     const el = document.getElementById('mod-pack-status');
@@ -199,15 +216,19 @@
       const payload = message.payload || {};
       chip.classList.remove('is-hidden');
       chipState('正在导出零件包…', 0.15, 'loading');
+      packProgress(0.15, '正在准备导出…');
       const result = await runExport(payload);
       if (!result.ok) {
+        packProgress(null);
         chipState('导出失败', 0, 'error');
         packStatus(result.message || 'SFS 零件包导出失败。', 'error');
         emit({ type: 'solar-pack-result', id, ok: false, message: result.message || 'SFS 零件包导出失败。' });
         return;
       }
+      packProgress(0.95, '正在保存文件…');
       const name = packFileName(payload);
       saveFile(result.bytes, name);
+      packProgress(null);
       const detail = sizeDetail(result.info, result.bytes?.byteLength);
       chip.classList.remove('is-hidden');
       chipState('已导出 ' + name + (detail ? ' · ' + detail : ''), 1, 'ready');

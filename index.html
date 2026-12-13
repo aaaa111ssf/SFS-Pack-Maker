@@ -349,10 +349,6 @@
                 </div>
                 <div id="properties-module-list" class="properties-module-list" role="group" aria-label="已添加的游戏功能"></div>
               </div>
-              <div class="component-export-controls" role="group" aria-label="导出当前装配零件">
-                <button id="component-json-export" class="command toggle-button" type="button" title="保存此零件的可编辑 JSON"><svg aria-hidden="true"><use href="#i-save"></use></svg><span>保存零件 JSON</span></button>
-                <button id="component-png-export" class="command toggle-button" type="button" title="将此零件导出为透明 PNG"><svg aria-hidden="true"><use href="#i-export"></use></svg><span>导出零件 PNG</span></button>
-              </div>
             </div>
             <div id="properties-part" class="property-fields" hidden>
               <label class="field"><span id="part-name-label">油箱名称</span><input id="part-name" class="text-field" type="text" spellcheck="false" maxlength="80"></label>
@@ -984,6 +980,10 @@
         <label class="field"><span data-i18n="pack.description">包简介</span><input id="mod-pack-description" class="text-field" type="text" maxlength="200" placeholder="游戏里模组列表显示的说明"></label>
       </div>
       <label class="check-field mod-pack-compress"><input id="mod-pack-compress" type="checkbox"><span>压缩包体（体积约小一半，画质不变；确认这版能加载后再勾）</span></label>
+      <div id="mod-pack-progress" class="mod-pack-progress" hidden>
+        <div class="mod-pack-progress-bar"><i></i></div>
+        <span class="mod-pack-progress-text"></span>
+      </div>
       <p id="mod-pack-status" class="bp-adb-status" role="status" hidden></p>
     </div>
     <footer class="bp-adb-actions">
