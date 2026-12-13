@@ -85,8 +85,10 @@ export const FLAME_TEXTURES = {
   engine_exaust_half: "Engine Exaust Half（旧切片）",
   custom: "自定义 PNG",
 };
-export const MAX_FLAME_LAYERS = 8;
-export const DEFAULT_FLAME_LAYER = { texture: "flame16_full", color: "#ffffff", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0 };
+export const MAX_FLAME_LAYERS = 64;
+export const DEFAULT_FLAME_LAYER = { texture: "flame16_full", color: "#ffffff", alpha: 1, width: 1, length: 1, offsetX: 0, offsetY: 0, level: 1 };
+export const MAX_FLAME_LEVEL = 1000;
+export const MIN_FLAME_LEVEL = -1000;
 export const DEFAULT_FLAME_STYLE = "frontier";
 export const DEFAULT_FLAME_SCALE = 1;
 export const MIN_FLAME_SCALE = .0001;
@@ -261,7 +263,11 @@ function normalizeEngineSettings(raw, module) {
       const layers = raw.flame.layers ?? FLAME_PRESETS[preset]?.layers ?? legacyLayers;
       if (!Array.isArray(layers) || !layers.length) throw new Error("自定义尾焰至少要有一个图层");
       if (layers.length > MAX_FLAME_LAYERS) throw new Error("自定义尾焰图层太多");
-      module.flame.layers = layers.map((layer, index) => normalizeFlameLayer(layer, index));
+      module.flame.layers = layers.map((layer, index) => normalizeFlameLayer(layer, index))
+        // 按层级数值从小到大排；相同层级保持原顺序（稳定）
+        .map((layer, order) => ({ layer, order }))
+        .sort((a, b) => a.layer.level - b.layer.level || a.order - b.order)
+        .map(item => item.layer);
       if (preset) module.flame.preset = preset;
     }
   }
@@ -335,7 +341,8 @@ function normalizeFlameLayer(layer, index) {
   const offset = (value) => clamp(value, 0);
   const data = texture === "custom" && typeof layer.data === "string" && layer.data.startsWith("data:image/")
     ? layer.data : undefined;
-  const result = { texture, color, alpha, width, length, offsetX: offset(layer.offsetX), offsetY: offset(layer.offsetY) };
+  const level = Number.isFinite(layer.level) ? Math.min(MAX_FLAME_LEVEL, Math.max(MIN_FLAME_LEVEL, layer.level)) : index + 1;
+  const result = { texture, color, alpha, width, length, offsetX: offset(layer.offsetX), offsetY: offset(layer.offsetY), level };
   if (texture === "custom") {
     if (!data) throw new Error(`第 ${index + 1} 层还没选图片`);
     result.data = data;

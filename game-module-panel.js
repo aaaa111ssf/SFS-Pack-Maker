@@ -674,26 +674,28 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
 
     const head = document.createElement("div");
     head.className = "flame-layer-head";
-    const title = document.createElement("strong");
-    title.textContent = "第 " + (index + 1) + " 层";
+    const patch = (changes) => {
+      writeFlameLayers(flameLayersOf(selectedModule()).map((item, i) => i === index ? { ...item, ...changes } : item));
+    };
+
+    // 层级数值：填数字（可小数）决定前后顺序，同值叠在一起
+    const title = document.createElement("input");
+    title.type = "number";
+    title.step = "0.1";
+    title.className = "flame-layer-index";
+    title.min = "-1000";
+    title.max = "1000";
+    title.value = String(Number.isFinite(layer.level) ? layer.level : index + 1);
+    title.title = "层级（数字越小越靠后，越大越靠前；可小数，同值叠加）";
+    title.setAttribute("aria-label", "层级数值，可输入小数，相同数值叠在一起");
+    title.onchange = () => {
+      const v = title.valueAsNumber;
+      if (!Number.isFinite(v)) { title.value = String(layer.level ?? index + 1); return; }
+      patch({ level: v });
+      setTimeout(refreshDetails, 0);
+    };
     const actions = document.createElement("div");
     actions.className = "flame-layer-actions";
-    const move = (delta, label, icon) => {
-      const button = document.createElement("button");
-      button.type = "button";
-      button.className = "icon-button";
-      button.title = label;
-      button.setAttribute("aria-label", label);
-      button.disabled = delta < 0 ? index === 0 : index === total - 1;
-      button.innerHTML = '<svg aria-hidden="true"><use href="#' + icon + '"></use></svg>';
-      button.onclick = () => {
-        const layers = [...flameLayersOf(selectedModule())];
-        const [item] = layers.splice(index, 1);
-        layers.splice(index + delta, 0, item);
-        writeFlameLayers(layers);
-      };
-      return button;
-    };
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "icon-button flame-layer-remove";
@@ -703,12 +705,8 @@ export function createGameModulePanel({ addModule, removeModule, updateModule, b
     remove.onclick = () => {
       writeFlameLayers(flameLayersOf(selectedModule()).filter((_, i) => i !== index));
     };
-    actions.append(move(-1, "上移一层", "i-up"), move(1, "下移一层", "i-down"), remove);
+    actions.append(remove);
     head.append(title, actions);
-
-    const patch = (changes) => {
-      writeFlameLayers(flameLayersOf(selectedModule()).map((item, i) => i === index ? { ...item, ...changes } : item));
-    };
 
     const texture = document.createElement("select");
     Object.entries(FLAME_TEXTURES).forEach(([value, label]) => texture.add(new Option(label, value)));

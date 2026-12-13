@@ -215,12 +215,46 @@
   var attrOrigin = new WeakMap();   // 元素 -> { attr: 原始中文 }
   var ATTRS = ['title', 'aria-label', 'placeholder'];
 
+  // 动态计数/带数字的句子：用正则批量转换
+  var PATTERNS = [
+    [/(\d+)\s*个油箱/g, '$1 tanks'],
+    [/(\d+)\s*个装配零件/g, '$1 assemblies'],
+    [/(\d+)\s*个零件/g, '$1 parts'],
+    [/(\d+)\s*个动作/g, '$1 actions'],
+    [/(\d+)\s*个激活区/g, '$1 zones'],
+    [/(\d+)\s*个偏转点/g, '$1 gimbals'],
+    [/(\d+)\s*个区域/g, '$1 zones'],
+    [/(\d+)\s*个喷口/g, '$1 nozzles'],
+    [/(\d+)\s*个铰链/g, '$1 hinges'],
+    [/(\d+)\s*个贴花/g, '$1 decals'],
+    [/(\d+)\s*个截面/g, '$1 sections'],
+    [/(\d+)\s*个顶點/g, '$1 vertices'],
+    [/(\d+)\s*个功能模块/g, '$1 modules'],
+    [/已选\s*(\d+)/g, 'Selected $1'],
+    [/第\s*(\d+)\s*层/g, 'Layer $1'],
+    [/喷口\s*(\d+)/g, 'Nozzle $1'],
+    [/删除第\s*(\d+)\s*层/g, 'Delete layer $1'],
+    [/已绑定\s*(\d+)/g, 'Bound $1'],
+    [/^截面\s*(\d+)/g, 'Section $1'],
+    [/Y\s*(-?\d+(?:\.\d+)?)\s*·\s*宽\s*(-?\d+(?:\.\d+)?)/g, 'Y $1 · W $2'],
+    [/宽\s*(-?\d+(?:\.\d+)?)\s*·\s*高\s*(-?\d+(?:\.\d+)?)/g, 'W $1 · H $2'],
+    [/^贴花\s*(\d+)/g, 'Decal $1'],
+    [/^组合\s*(\d+)/g, 'Group $1'],
+    [/暂无/g, 'None']
+  ];
+  function translatePattern(zh) {
+    var out = zh;
+    for (var i = 0; i < PATTERNS.length; i++) out = out.replace(PATTERNS[i][0], PATTERNS[i][1]);
+    return out !== zh ? out : null;
+  }
+
   function translate(zh) {
     if (zh == null) return null;
     var key = zh.replace(/\s+/g, ' ').trim();
     if (!key) return null;
     var hit = PHRASES[key];
-    return hit != null ? hit : null;
+    if (hit != null) return hit;
+    return translatePattern(key);
   }
 
   function applyTextNode(node) {
@@ -317,14 +351,23 @@
     if (window.MutationObserver) {
       var observer = new MutationObserver(function (records) {
         for (var i = 0; i < records.length; i++) {
-          var added = records[i].addedNodes;
+          var rec = records[i];
+          if (rec.type === 'characterData') {
+            // 状态栏文案是直接改 textContent，需要重新翻译
+            if (rec.target && rec.target.nodeType === 3) {
+              textOrigin.delete(rec.target);
+              applyTextNode(rec.target);
+            }
+            continue;
+          }
+          var added = rec.addedNodes;
           for (var k = 0; k < added.length; k++) {
-            if (added[k].nodeType === 3) applyTextNode(added[k]);
+            if (added[k].nodeType === 3) { textOrigin.delete(added[k]); applyTextNode(added[k]); }
             else if (added[k].nodeType === 1) applyDom(added[k]);
           }
         }
       });
-      observer.observe(document.body, { childList: true, subtree: true });
+      observer.observe(document.body, { childList: true, subtree: true, characterData: true });
     }
   }
 
