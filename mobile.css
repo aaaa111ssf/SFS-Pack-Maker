@@ -407,3 +407,10 @@ html, body {
 @media (max-width: 760px), (pointer: coarse) {
   body.sfs-drawer-left.sfs-drawer-right .sfs-drawer-close { display: none; }
 }
+
+/* 手机端锁死页面滚动：showModal 会把整页滚到弹窗上，overflow:clip 连程序滚动也挡住 */
+@media (max-width: 760px), (pointer: coarse) {
+  html { overflow: clip; }
+  /* 欢迎弹窗打开时底部工具条让位，别挡住确认按钮 */
+  body:has(#about-dialog[open]) #sfs-dock { display: none; }
+}
