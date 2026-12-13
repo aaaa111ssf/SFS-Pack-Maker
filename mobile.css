@@ -234,7 +234,7 @@ html, body {
 
 /* 矮横屏里的欢迎弹窗：按钮固定在下边，正文自己滚，不会被挤出屏幕 */
 @media (max-height: 520px) {
-  .about-dialog {
+  .about-dialog[open] {
     display: flex;
     flex-direction: column;
     max-height: calc(100dvh - 16px);
@@ -414,3 +414,6 @@ html, body {
   /* 欢迎弹窗打开时底部工具条让位，别挡住确认按钮 */
   body:has(#about-dialog[open]) #sfs-dock { display: none; }
 }
+
+/* 关着的弹窗必须不可见：上面给 .about-dialog[open] 加过 flex，别让没开的也露出来 */
+.about-dialog:not([open]) { display: none; }
