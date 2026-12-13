@@ -72,9 +72,10 @@ def patch_portable_textures(bundle, platform):
         for obj in getattr(sf, 'objects', {}).values():
             if obj.type.name != 'Texture2D':
                 continue
-            data = obj.read()
+            tree = obj.read_typetree()
+            name = str(tree.get('m_Name') or '')
             try:
-                fmt = TextureFormat(int(data.m_TextureFormat)).name
+                fmt = TextureFormat(int(tree.get('m_TextureFormat') or 0)).name
             except Exception:
                 continue
             # 安卓认 ETC/ASTC，苹果认 PVRTC/ASTC，其余平台只认未压缩或 BC
@@ -84,18 +85,25 @@ def patch_portable_textures(bundle, platform):
                 bad = platform != 'ios'
             else:
                 bad = False
-            if not bad:
+            if not bad or not name:
                 continue
-            path = Path('/vendor/native_assets') / (str(data.m_Name) + '.png')
+            path = Path('/vendor/native_assets') / (name + '.png')
             if not path.exists():
                 continue
-            if data.m_Name not in cache:
-                cache[data.m_Name] = Image.open(path).convert('RGBA')
-            img = cache[data.m_Name]
-            if (data.m_Width, data.m_Height) != img.size:
+            if name not in cache:
+                img = Image.open(path).convert('RGBA')
+                # 浏览器里没有 ETC 解码器，直接用原生 PNG 覆盖成未压缩 RGBA32；
+                # Unity 纹理按行倒着存，转过去再取字节
+                cache[name] = (img.size, img.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
+            size, raw = cache[name]
+            if (tree.get('m_Width'), tree.get('m_Height')) != size:
                 continue
-            data.set_image(img, target_format=4)  # 4 = RGBA32
-            data.save()
+            tree['m_TextureFormat'] = 4      # 4 = RGBA32
+            tree['m_MipCount'] = 1
+            tree['m_MipsStripped'] = 0
+            tree['image data'] = raw
+            tree['m_CompleteImageSize'] = len(raw)
+            obj.save_typetree(tree)
             changed = True
     return bundle_file.save(packer='lz4') if changed else bundle
 bundle_before, tracks, packed = 0, 0, False
