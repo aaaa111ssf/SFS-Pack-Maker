@@ -84,7 +84,12 @@ const partClipboardHeader = "SFS-PARTS-1";
 const decalClipboardHeader = "SFS-DECAL-1";
 const scene = $("scene-canvas");
 const status = (name, value) => { $("status-" + name).textContent = value; };
-const message = (text) => status("message", text);
+let autosaveWarning = "";
+const message = (text, options = {}) => {
+  if (options.autosave === "failed") autosaveWarning = text;
+  else if (options.autosave === "recovered") autosaveWarning = "";
+  status("message", autosaveWarning || text);
+};
 
 function applyMaterialChoice(material, key, value) {
   if (key === "shape" && value !== material.shape) material.shadow = "auto";
@@ -1483,7 +1488,8 @@ async function boot() {
       const component = source.components.find(item => item.id === current.id);
       const pixelsPerMeter = Number($("export-density").value);
       const part = await buildAssemblyPackPart(source, component, pixelsPerMeter);
-      const payload = { format: "sfs-assembly-parts-v1", name: part.name, pixelsPerMeter, parts: [part] };
+      const payload = { format: "sfs-assembly-parts-v1", projectId: source.projectId,
+        name: part.name, pixelsPerMeter, parts: [part] };
       const notice = packDensityNotice(payload);
       const detail = await requestNativePack(payload);
       if (detail) message(notice ? detail + " · " + notice : detail);
@@ -1639,6 +1645,8 @@ async function boot() {
               if (point[key]) point[key] = point[key].map(id => memberIdMap.get(id));
             }
           }
+          const contact = source.packGeometry?.recoveryContact;
+          if (contact?.role === "hook") contact.trackId = componentIds.get(contact.trackId) ?? contact.trackId;
           return { ...source, id: componentIds.get(source.id), memberIds: copiedIds,
             ...(parentId ? { parentId: componentIds.get(parentId) } : {}) };
         });
@@ -1785,11 +1793,11 @@ async function boot() {
       }
       const count = recentPaste?.data === data ? recentPaste.count + 1 : 1;
       const step = options.snap ? options.step : .25;
-      const pasted = clonePartClipboard(fragment, step * count, -step * count);
       viewport.cancel();
+      const component = currentComponent();
+      const pasted = clonePartClipboard(fragment, step * count, -step * count, component);
       change(() => {
         const project = doc();
-        const component = currentComponent();
         if (fragment.customLayerOrder && !project.customLayerOrder) {
           project.parts = baseLayerOrder(project.parts);
           project.customLayerOrder = true;

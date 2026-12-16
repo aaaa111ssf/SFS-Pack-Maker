@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import argparse
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -31,6 +32,8 @@ def gather_export(export_dir: Path) -> dict[str, Path]:
                 and not item.name.startswith(SKIP_NAMES):
             wanted[item.name] = item
     assets = export_dir / "native_assets"
+    if assets.exists() and not assets.is_dir():
+        raise SystemExit(f"素材路径不是目录：{assets}")
     if assets.is_dir():
         for item in assets.rglob("*"):
             if item.is_file():
@@ -61,16 +64,15 @@ def main() -> None:
         for info in source.infolist():
             if info.is_dir() or "__pycache__" in info.filename:
                 continue
-            # 旧的导出代码由新文件替代；顺手清掉开发期脚本
-            if info.filename in update or info.filename.startswith("native_assets/") \
-                    or info.filename.startswith(SKIP_NAMES):
+            # 只覆盖本次提供的文件；源目录可能没有网页专用的平台模板和素材。
+            if info.filename in update or info.filename.startswith(SKIP_NAMES):
                 continue
             keep[info.filename] = source.read(info.filename)
 
     # 补 tpk_ar（UnityPy 的 TypeTree 依赖，缺了会 import 失败）
     if not any(name.startswith("tpk_ar/") for name in keep):
         tpk = Path(args.tpk)
-        if not tpk.is_dir():
+        if not tpk.is_dir() or not (tpk / "__init__.py").is_file():
             raise SystemExit(f"缺 tpk_ar：{tpk}")
         for item in tpk.rglob("*.py"):
             keep[f"tpk_ar/{item.relative_to(tpk).as_posix()}"] = item.read_bytes()
@@ -78,11 +80,17 @@ def main() -> None:
     for name, path in update.items():
         keep[name] = path.read_bytes()
 
-    tmp = vendor.with_suffix(".zip.tmp")
-    with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as target:
-        for name in sorted(keep):
-            target.writestr(name, keep[name])
-    tmp.replace(vendor)
+    # 同目录临时文件保证最后一步原子替换；失败时保留原包并清理临时文件。
+    with tempfile.NamedTemporaryFile(dir=vendor.parent, prefix=vendor.name + ".",
+                                     suffix=".tmp", delete=False) as temporary:
+        tmp = Path(temporary.name)
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as target:
+            for name in sorted(keep):
+                target.writestr(name, keep[name])
+        tmp.replace(vendor)
+    finally:
+        tmp.unlink(missing_ok=True)
 
     size = vendor.stat().st_size / 1024 / 1024
     print(f"已写入 {vendor}（{len(keep)} 个文件，{size:.2f} MB）")

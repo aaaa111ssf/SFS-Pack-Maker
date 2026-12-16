@@ -2277,7 +2277,9 @@ export function createViewport(canvas, renderer, editor) {
     if (event.pointerType !== "touch") return;
     fingers.set(event.pointerId, xy(event.clientX, event.clientY));
     if (fingers.size !== 2) return;
-    gesture = undefined; // 第二根手指落下，放弃单指正在做的事
+    // A one-finger drag edits the project live. Cancel it through the normal
+    // rollback path before switching to navigation, including pointer capture.
+    if (gesture) finish({ pointerId: gesture.pointerId, clientX: event.clientX, clientY: event.clientY }, true);
     const at = pinchCenter();
     const p = pixel({ clientX: at.x, clientY: at.y });
     pinch = { dist: at.dist, scale: view.scale, anchor: toWorld(p.x, p.y) };

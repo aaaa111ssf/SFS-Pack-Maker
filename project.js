@@ -59,7 +59,7 @@ export function createTank(catalog, options = {}) {
 
 export function newProject(catalog) {
   const tank = createTank(catalog);
-  return { version: 2, name: tank.name, parts: [tank] };
+  return { version: 2, projectId: createId(), name: tank.name, parts: [tank] };
 }
 
 export function createComponent(name, memberIds = [], x = 0, y = 0) {
@@ -508,6 +508,8 @@ export function transferPartsToComponent(project, ids, targetId) {
 export function makePartClipboard(project, ids) {
   const selected = new Set(ids);
   const groups = [];
+  const owners = componentsByPart(project);
+  const mirrored = mirroredGroupMembers(project);
   const ungroupedMirrors = new Set();
   for (const group of project.groups ?? []) {
     if (group.memberIds.every(id => selected.has(id))) {
@@ -520,7 +522,15 @@ export function makePartClipboard(project, ids) {
   const customLayerOrder = project.customLayerOrder === true;
   const parts = baseLayerOrder(project.parts, customLayerOrder)
     .filter(part => selected.has(part.id))
-    .map(part => ungroupedMirrors.has(part.id) ? { ...part, mirror: true } : part);
+    .map(part => {
+      const copy = ungroupedMirrors.has(part.id) ? { ...part, mirror: true } : { ...part };
+      if (part.mirror || part.mirrorAxis || mirrored.has(part.id)) {
+        // Clipboard parts have no assembly, so store their mirror axes in world space.
+        const frame = mirrorFrame(project, owners.get(part.id), part.mirrorAxis);
+        copy.mirrorAxis = { axisX: frame.distance, rotation: wrapRotation(frame.rotation) };
+      }
+      return copy;
+    });
   return structuredClone({
     version: 2, name: "剪贴板", parts,
     ...(groups.length ? { groups } : {}),
@@ -539,7 +549,7 @@ function clipboardOffset(positions, requested) {
   return Math.abs(backward) > Math.abs(forward) ? backward : forward;
 }
 
-export function clonePartClipboard(fragment, dx = 0, dy = 0) {
+export function clonePartClipboard(fragment, dx = 0, dy = 0, targetComponent) {
   const { parts, groups = [] } = structuredClone({ parts: fragment.parts, groups: fragment.groups });
   if (!parts.length) return { parts };
 
@@ -560,6 +570,14 @@ export function clonePartClipboard(fragment, dx = 0, dy = 0) {
   for (const item of moving) {
     item.x = tidy(item.x + offsetX);
     item.y = tidy(item.y + offsetY);
+    if (item.mirrorAxis && (offsetX || offsetY || targetComponent)) {
+      const angle = item.mirrorAxis.rotation * RAD_PER_DEGREE;
+      item.mirrorAxis.axisX += offsetX * Math.cos(angle) + offsetY * Math.sin(angle);
+      if (targetComponent) {
+        item.mirrorAxis.axisX -= targetComponent.x * Math.cos(angle) + targetComponent.y * Math.sin(angle);
+        item.mirrorAxis.rotation = wrapRotation(item.mirrorAxis.rotation - targetComponent.rotation);
+      }
+    }
   }
   return { parts, ...(groups.length ? { groups } : {}) };
 }
@@ -1437,7 +1455,9 @@ export function importProject(raw, catalog) {
   };
   const parts = source.map((part) => normalizePart(part, catalog, getId));
   const name = label(raw.name, raw.version === 1 ? "未命名零件" : "未命名项目");
-  const project = { version: 2, name, parts };
+  const projectId = typeof raw.projectId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.projectId)
+    ? raw.projectId : createId();
+  const project = { version: 2, projectId, name, parts };
   if (raw.version === 2 && raw.customLayerOrder === true) project.customLayerOrder = true;
   if (raw.version === 2 && raw.decalsOnTop === false) project.decalsOnTop = false;
   if (raw.version === 2 && raw.reference !== undefined) project.reference = normalizeReference(raw.reference);
@@ -1467,8 +1487,13 @@ export function makeHistory(catalog, notify) {
   const undo = [], redo = [];
   let saveProblem = null;
   const reportSaveProblem = (message) => {
-    if (saveProblem !== message) notify(message);
+    if (saveProblem !== message) notify(message, { autosave: "failed" });
     saveProblem = message;
+  };
+  const clearSaveProblem = () => {
+    if (saveProblem === null) return;
+    saveProblem = null;
+    notify("", { autosave: "recovered" });
   };
   const save = (serialized = JSON.stringify(project)) => {
     if (storageBytes(serialized) > MAX_AUTOSAVE_BYTES) {
@@ -1477,7 +1502,7 @@ export function makeHistory(catalog, notify) {
     }
     try {
       localStorage.setItem(STORAGE_KEY, serialized);
-      saveProblem = null;
+      clearSaveProblem();
     } catch {
       reportSaveProblem("浏览器无法自动保存，请导出 JSON 项目");
     }
@@ -1487,8 +1512,8 @@ export function makeHistory(catalog, notify) {
     if (stored) {
       const previous = JSON.parse(stored);
       project = importProject(previous, catalog);
-      if (previous.version === 1) save();
-    }
+      if (previous.version === 1 || previous.projectId !== project.projectId) save();
+    } else save();
   } catch {
     notify("上次项目无法恢复，已打开油箱模板");
   }
