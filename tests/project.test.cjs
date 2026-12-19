@@ -121,7 +121,7 @@ test('importing an animated hook remaps its recovery contact to the copied track
   const m = await projectModule;
   const solar = await import('../solar-model.js');
   const { readFile } = require('node:fs/promises');
-  const app = await readFile(require('node:path').join(__dirname, '../app.js'), 'utf8');
+  const app = await readFile(require('node:path').join(__dirname, '../assembly-actions.js'), 'utf8');
   const start = app.indexOf('  async function importComponents(files) {');
   const end = app.indexOf('  async function removeComponent(id) {', start);
   const importSource = app.slice(start, end).trim();
@@ -142,6 +142,8 @@ test('importing an animated hook remaps its recovery contact to the copied track
     wrapExistingParts() {}, placeComponents() {}, change: update => update(),
     selectComponent() {}, fitIfPartsOutsideView() {},
   };
+  // 拆到 assembly-actions.js 后 viewport 走 ctx，这里补上
+  dependencies.ctx = { get viewport() { return dependencies.viewport; } };
   const importComponents = Function('dependencies', `with (dependencies) { return (${importSource}); }`)(dependencies);
   await importComponents([{ name: 'hook.json', text: async () => JSON.stringify(fragment) }]);
   assert.deepEqual(messages, []);
@@ -151,4 +153,106 @@ test('importing an animated hook remaps its recovery contact to the copied track
   assert.equal(copied.packGeometry.recoveryContact.trackId, copied.id);
   assert.equal(current.animation.tracks[0].componentId, copied.id);
   assert.equal(current.animation.sequence.steps[0].componentId, copied.id);
+});
+
+test('part levels reorder parts, keep ties stable and survive import', async () => {
+  const m = await projectModule;
+  const a = m.createTank(catalog, { name: 'A' }), b = m.createTank(catalog, { name: 'B' }), c = m.createTank(catalog, { name: 'C' });
+  const project = { version: 2, name: 'p', parts: [a, b, c] };
+  assert.equal(m.applyPartLevels(project, new Map([[a.id, 3], [b.id, 1], [c.id, 2]])), true);
+  assert.deepEqual(project.parts.map(p => p.name), ['B', 'C', 'A']);
+  assert.equal(project.customLayerOrder, true);
+  // 相同数值保持原来的先后
+  const d = m.createTank(catalog, { name: 'D' });
+  project.parts.push(d);
+  m.applyPartLevels(project, new Map([[d.id, 2]]));
+  assert.deepEqual(project.parts.map(p => p.name), ['B', 'C', 'D', 'A']);
+  // 小数和负数都支持
+  m.applyPartLevels(project, new Map([[d.id, -1.5]]));
+  assert.equal(d.layer, -1.5);
+  assert.deepEqual(project.parts.map(p => p.name), ['D', 'B', 'C', 'A']);
+  // 导出再导入后层级还在，渲染顺序也一致
+  const imported = m.importProject(JSON.parse(JSON.stringify(project)), catalog);
+  assert.equal(imported.parts.find(p => p.name === 'D').layer, -1.5);
+  assert.deepEqual(m.layeredParts(imported.parts, imported.customLayerOrder).map(p => p.name), ['D', 'B', 'C', 'A']);
+});
+
+test('front parts stay ahead of ordinary parts even with lower level', async () => {
+  const m = await projectModule;
+  const a = m.createTank(catalog, { name: 'A' }), b = m.createTank(catalog, { name: 'B' });
+  const project = { version: 2, name: 'p', parts: [a, b] };
+  m.applyPartLevels(project, new Map([[a.id, 10], [b.id, 1]]), new Map([[b.id, true]]));
+  assert.deepEqual(m.layeredParts(project.parts, project.customLayerOrder).map(p => p.name), ['A', 'B']);
+  m.applyPartLevels(project, new Map([[b.id, 0]]), new Map([[b.id, false]]));
+  assert.deepEqual(m.layeredParts(project.parts, project.customLayerOrder).map(p => p.name), ['B', 'A']);
+});
+
+test('renumberPartLayers keeps levels in sync after up/down moves', async () => {
+  const m = await projectModule;
+  const a = m.createTank(catalog, { name: 'A' }), b = m.createTank(catalog, { name: 'B' }), c = m.createTank(catalog, { name: 'C' });
+  const project = { version: 2, name: 'p', parts: [a, b, c] };
+  m.applyPartLevels(project, new Map([[a.id, 10], [b.id, 20], [c.id, 30]]));
+  assert.deepEqual(m.layeredParts(project.parts, true).map(p => p.name), ['A', 'B', 'C']);
+  const order = m.reorderPartLayers(project, [c.id], 'down', {});
+  assert.ok(order);
+  project.parts = order;
+  assert.equal(m.renumberPartLayers(project), true);
+  assert.deepEqual(m.layeredParts(project.parts, project.customLayerOrder).map(p => p.name), ['A', 'C', 'B']);
+  assert.deepEqual(project.parts.map(p => p.layer).sort((x, y) => x - y), [1, 2, 3]);
+});
+
+test('invalid part levels are dropped on import', async () => {
+  const m = await projectModule;
+  const a = m.createTank(catalog, { name: 'A' });
+  const raw = JSON.parse(JSON.stringify({ version: 2, name: 'p', parts: [{ ...a, layer: 'abc' }] }));
+  const imported = m.importProject(raw, catalog);
+  assert.equal('layer' in imported.parts[0], false);
+  raw.parts[0].layer = 2.34567;
+  assert.equal(m.importProject(raw, catalog).parts[0].layer, 2.346);
+});
+
+test('sphere preset builds a round profile that passes import validation', async () => {
+  const m = await projectModule;
+  const sphere = m.createSphereTank(catalog);
+  assert.ok(sphere.profile.length >= 9);
+  const middle = sphere.profile[Math.floor(sphere.profile.length / 2)];
+  assert.ok(middle.width > sphere.profile.at(-1).width);
+  assert.equal(Math.max(...sphere.profile.map(s => s.width)), middle.width);
+  for (let i = 1; i < sphere.profile.length; i++) {
+    assert.ok(sphere.profile[i].y - sphere.profile[i - 1].y >= m.MIN_INTERVAL - 1e-9);
+  }
+  const project = { version: 2, name: 'p', parts: [sphere] };
+  assert.equal(m.importProject(JSON.parse(JSON.stringify(project)), catalog).parts.length, 1);
+  const small = m.createSphereTank(catalog, { diameter: 0.25 });
+  assert.doesNotThrow(() => m.importProject(JSON.parse(JSON.stringify({ version: 2, name: 's', parts: [small] })), catalog));
+});
+
+test('geometry values keep six decimal places', async () => {
+  const m = await projectModule;
+  const part = m.createTank(catalog, { width: 1.2345678, x: 0.1234567 });
+  assert.equal(part.x, 0.123457);
+  assert.equal(part.profile[0].width, 1.234568);
+});
+
+test('sphere size can be adjusted and decals scale with it', async () => {
+  const m = await projectModule;
+  const sphere = m.createSphereTank(catalog);
+  assert.equal(m.isSpherePart(sphere), true);
+  const plain = m.createTank(catalog, { width: 2, height: 2 });
+  assert.equal(m.isSpherePart(plain), false);
+  // 没带标记的旧球也能认出来
+  const legacy = m.createSphereTank(catalog, { name: '旧球' });
+  delete legacy.sphere;
+  assert.equal(m.isSpherePart(legacy), true);
+  sphere.decals.push({ id: m.createId(), type: 'rect', x: 0.5, y: 1, width: 0.4, height: 0.3, rotation: 0, opacity: 1, color: '#ffffff', lineWidth: 0.035 });
+  m.resizeSpherePart(sphere, 4);
+  assert.ok(Math.abs(Math.max(...sphere.profile.map(s => s.width)) - 4) < 0.01);
+  assert.ok(Math.abs(sphere.profile.at(-1).y - 4) < 1e-9);
+  assert.equal(sphere.decals[0].x, 1);
+  assert.equal(sphere.decals[0].y, 2);
+  assert.equal(sphere.decals[0].width, 0.8);
+  const project = { version: 2, name: 'p', parts: [sphere] };
+  const imported = m.importProject(JSON.parse(JSON.stringify(project)), catalog);
+  assert.equal(imported.parts[0].sphere, true);
+  assert.throws(() => m.resizeSpherePart(sphere, 0.05));
 });

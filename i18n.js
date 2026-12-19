@@ -104,7 +104,7 @@
     'right.addSnap': { zh: '添加吸附点', en: 'Add snap' },
     'right.magnet': { zh: '磁吸点', en: 'Magnet' },
     'right.dockEdge': { zh: '对接边', en: 'Dock edge' },
-    'right.pickDock': { zh: '选择对接边', en: 'Pick dock edge' },
+    'right.pickDock': { zh: '添加对接边', en: 'Add dock edge' },
     'right.clearDock': { zh: '清除对接边', en: 'Clear dock' },
     'right.connectEdge': { zh: '连接边', en: 'Connect edge' },
     'right.pickEdge': { zh: '选择连接边', en: 'Pick edge' },
@@ -163,6 +163,7 @@
     'left.addPipe': { zh: '添加管路', en: 'Add pipe' },
     'left.addPanel': { zh: '添加面片', en: 'Add panel' },
     'left.addFairing': { zh: '添加整流罩', en: 'Add fairing' },
+    'left.addSphere': { zh: '添加球形', en: 'Add sphere' },
     'left.pickAssembly': { zh: '选择目标装配', en: 'Pick assembly' },
     'left.importTex': { zh: '导入贴图', en: 'Import texture' },
     // 手机底栏
@@ -331,6 +332,7 @@
     unnamed: { zh: '未命名零件', en: 'Untitled Part' },
     fairing: { zh: '整流罩', en: 'Fairing' },
     panel: { zh: '面片', en: 'Panel' },
+    sphere: { zh: '球形零件', en: 'Sphere Part' },
     rocket: { zh: '空白火箭', en: 'Empty Rocket' },
     unnamedRocket: { zh: '未命名火箭', en: 'Untitled Rocket' }
   };

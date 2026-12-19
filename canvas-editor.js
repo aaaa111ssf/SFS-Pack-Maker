@@ -1,5 +1,5 @@
 import { barePipeTip, bendPoint, captureGroup, capturePartSelection, clamp, createId, dockingEdges, isFairingArtwork, LIMIT, markedFairingIds, MAX_STROKE_POINTS, MIN_INTERVAL, mirrorFrame, moveGroup, movePartSelection,
-  movePanelVertex, panelBounds, panelMaskContains, partContour, partInstances, pipeBend, pipeBendLimit, pipeEndCap, profileWidth, rotateGroup, tidy,
+  movePanelVertex, panelArea, panelBounds, panelMaskContains, partContour, partInstances, pipeBend, pipeBendLimit, pipeEndCap, profileWidth, rotateGroup, signedAngle, tidy,
   unbendPoint, updateStation } from "./project.js";
 import { strokePath } from "./renderer.js";
 import { gimbalInstanceKey } from "./game-modules.js";
@@ -8,24 +8,28 @@ const xy = (x, y) => ({ x, y });
 const font = '"Microsoft YaHei UI", sans-serif';
 const radians = (degrees) => degrees * Math.PI / 180;
 const degrees = (angle) => angle * 180 / Math.PI;
-const signedAngle = (angle) => ((angle + 180) % 360 + 360) % 360 - 180;
 const REFERENCE_MIN_SIZE = .005;
 const REFERENCE_MAX_SIZE = 2 * LIMIT;
 const MODIFIED_CLICK_DISTANCE = 4;
 const ZOOM_SETTLE_MS = 110;
 const RASTER_PREPARE_MS = 4;
 const NO_HOVER_TOOLS = new Set(["select", "pan", "reference", "box"]);
-const referenceCorners = [xy(-1, -1), xy(-1, 1), xy(1, -1), xy(1, 1)];
+const referenceCorners = [xy(-1, 1), xy(1, 1), xy(1, -1), xy(-1, -1)];
+
+function referenceCorner(reference, sign) {
+  return rigidToWorld(reference, xy(sign.x * reference.width / 2, sign.y * reference.height / 2));
+}
 
 function referenceBounds(reference) {
+  const corners = referenceCorners.map(sign => referenceCorner(reference, sign));
   return {
-    minX: reference.x - reference.width / 2, maxX: reference.x + reference.width / 2,
-    minY: reference.y - reference.height / 2, maxY: reference.y + reference.height / 2,
+    minX: Math.min(...corners.map(p => p.x)), maxX: Math.max(...corners.map(p => p.x)),
+    minY: Math.min(...corners.map(p => p.y)), maxY: Math.max(...corners.map(p => p.y)),
   };
 }
 
 function resizeReference(origin, sign, delta) {
-  const diagonal = xy(sign.x * origin.width, sign.y * origin.height);
+  const diagonal = rotate(xy(sign.x * origin.width, sign.y * origin.height), origin.rotation);
   const opposite = xy(origin.x - diagonal.x / 2, origin.y - diagonal.y / 2);
   const moving = xy(diagonal.x + delta.x, diagonal.y + delta.y);
   const candidate = (moving.x * diagonal.x + moving.y * diagonal.y) /
@@ -33,6 +37,7 @@ function resizeReference(origin, sign, delta) {
   let minScale = Math.max(REFERENCE_MIN_SIZE / origin.width, REFERENCE_MIN_SIZE / origin.height);
   let maxScale = Math.min(REFERENCE_MAX_SIZE / origin.width, REFERENCE_MAX_SIZE / origin.height);
   for (const axis of ["x", "y"]) {
+    if (Math.abs(diagonal[axis]) < 1e-10) continue;
     const a = 2 * (-LIMIT - opposite[axis]) / diagonal[axis];
     const b = 2 * (LIMIT - opposite[axis]) / diagonal[axis];
     minScale = Math.max(minScale, Math.min(a, b));
@@ -46,6 +51,7 @@ function resizeReference(origin, sign, delta) {
 }
 
 function rotate(point, angle) {
+  angle ??= 0;
   const s = Math.sin(radians(angle)), c = Math.cos(radians(angle));
   return xy(point.x * c - point.y * s, point.x * s + point.y * c);
 }
@@ -60,12 +66,12 @@ function dragDelta(point, from, instance) {
 }
 
 function rigidToWorld(part, point) {
-  const p = rotate(part.reflected ? xy(-point.x, point.y) : point, part.rotation);
+  const p = rotate(part.reflected ? xy(-point.x, point.y) : point, part.rotation ?? 0);
   return xy(p.x + part.x, p.y + part.y);
 }
 
 function worldToRigid(part, point) {
-  const local = rotate(xy(point.x - part.x, point.y - part.y), -part.rotation);
+  const local = rotate(xy(point.x - part.x, point.y - part.y), -(part.rotation ?? 0));
   return part.reflected ? xy(-local.x, local.y) : local;
 }
 
@@ -159,6 +165,46 @@ function pointBounds(points) {
 function inBounds(point, bounds) {
   return point.x >= bounds.minX && point.x <= bounds.maxX &&
     point.y >= bounds.minY && point.y <= bounds.maxY;
+}
+
+function clipPolygonToBox(vertices, { minX, maxX, minY, maxY }) {
+  for (const [axis, limit, direction] of [["x", minX, 1], ["x", maxX, -1], ["y", minY, 1], ["y", maxY, -1]]) {
+    if (!vertices.length) break;
+    const clipped = [];
+    let previous = vertices.at(-1);
+    let previousInside = (previous[axis] - limit) * direction >= 0;
+    for (const point of vertices) {
+      const inside = (point[axis] - limit) * direction >= 0;
+      if (inside !== previousInside) {
+        const t = (limit - previous[axis]) / (point[axis] - previous[axis]);
+        const at = xy(previous.x + (point.x - previous.x) * t, previous.y + (point.y - previous.y) * t);
+        at[axis] = limit;
+        clipped.push(at);
+      }
+      if (inside) clipped.push(point);
+      previous = point;
+      previousInside = inside;
+    }
+    vertices = clipped;
+  }
+  return vertices;
+}
+
+function maskedPanelInBox(panel, box, crossing, projectPoint) {
+  const epsilon = 1e-7;
+  let visible = false;
+  for (const { x, y, width, height } of panel.panelMasks) {
+    const masked = clipPolygonToBox(panel.vertices, { minX: x, maxX: x + width, minY: y, maxY: y + height });
+    const outline = masked.map(projectPoint);
+    const area = panelArea(outline);
+    if (area <= epsilon) continue;
+    visible = true;
+    // Area comparison also handles concave panels split into separate visible regions by a mask.
+    const insideArea = panelArea(clipPolygonToBox(outline, box));
+    if (crossing && insideArea > epsilon) return true;
+    if (!crossing && area - insideArea > Math.max(epsilon, area * 1e-12)) return false;
+  }
+  return !crossing && visible;
 }
 
 function segmentCrossesBox(a, b, box) {
@@ -294,11 +340,13 @@ export function createViewport(canvas, renderer, editor) {
     const reference = visibleReference();
     const image = reference?.opacity > 0 && editor.referenceImage?.();
     if (!image) return;
-    const bounds = referenceBounds(reference);
-    const p = toScreen(bounds.minX, bounds.maxY);
+    const center = toScreen(reference.x, reference.y);
+    const width = reference.width * view.scale, height = reference.height * view.scale;
     ctx.save();
     ctx.globalAlpha *= reference.opacity;
-    ctx.drawImage(image, p.x, p.y, reference.width * view.scale, reference.height * view.scale);
+    ctx.translate(center.x, center.y);
+    ctx.rotate(-radians(reference.rotation));
+    ctx.drawImage(image, -width / 2, -height / 2, width, height);
     ctx.restore();
   }
 
@@ -522,7 +570,13 @@ export function createViewport(canvas, renderer, editor) {
     const part = !group && !collectiveSelection() ? selectedPart() : null;
     const handle = group ? groupRotationHandle(group) : (part && rotationHandle(part));
     if (!handle) return;
-    const { tip, position, pivot } = handle;
+    drawRotationControl(handle);
+    if (gesture?.type === "rotate" || gesture?.type === "group-rotate") {
+      tag(handle.position.x + 13, handle.position.y + 4, (group ?? part).rotation + "°");
+    }
+  }
+
+  function drawRotationControl({ tip, position, pivot }) {
     ctx.strokeStyle = "#a6edff";
     ctx.lineWidth = 1;
     ctx.setLineDash([3, 3]);
@@ -545,9 +599,6 @@ export function createViewport(canvas, renderer, editor) {
     ctx.moveTo(1.4, -3.8); ctx.lineTo(2.1, -6.2);
     ctx.stroke();
     ctx.restore();
-    if (gesture?.type === "rotate" || gesture?.type === "group-rotate") {
-      tag(position.x + 13, position.y + 4, (group ?? part).rotation + "°");
-    }
   }
 
   function drawPartSelection(scene) {
@@ -713,8 +764,11 @@ export function createViewport(canvas, renderer, editor) {
 
   function drawDockingGuide() {
     const placement = editor.edgePlacement?.tool === "docking" ? editor.edgePlacement : null;
-    const saved = editor.activeDockingFace?.();
-    if (saved) drawDockingEdge(saved, placement ? "#9eb5bc" : "#86f0ec");
+    for (const [index, edge] of (editor.activeDockingFaces?.() ?? []).entries()) {
+      drawDockingEdge(edge, index === 0 ? "#86f0ec" : "#ffce85");
+      const at = toScreen((edge.start.x + edge.end.x) / 2, (edge.start.y + edge.end.y) / 2);
+      tag(at.x + 10, at.y + 4, String(index + 1));
+    }
     drawContourPickGuide(placement, "#86f0ec", edge => drawDockingEdge(edge, "#bbfffb"));
   }
 
@@ -910,6 +964,8 @@ export function createViewport(canvas, renderer, editor) {
       }
       if (!texture.naturalWidth) return;
     }
+    // The expanded preview includes the space outside the nozzle at low ambient pressure.
+    const envelopeScale = preview.style === "vacuum" ? 3.5 : 1;
     for (const { pivot, exit, width: nozzleWidth } of preview.flames) {
       const plumeWidth = (nozzleWidth ?? preview.nozzleWidth) * view.scale;
       const base = pivot ?? exit;
@@ -919,8 +975,8 @@ export function createViewport(canvas, renderer, editor) {
       if (pivot) ctx.rotate(-radians(preview.angle));
       ctx.translate((exit.x - base.x) * view.scale, (base.y - exit.y) * view.scale);
       if (!layers) {
-        const width = plumeWidth * preview.widthScale;
-        const height = plumeWidth * (texture.naturalHeight / texture.naturalWidth) * preview.lengthScale;
+        const width = plumeWidth * envelopeScale * preview.widthScale;
+        const height = plumeWidth * envelopeScale * (texture.naturalHeight / texture.naturalWidth) * preview.lengthScale;
         ctx.drawImage(texture, -width / 2, 0, width, height);
       } else {
         // 自定义图层：按同样的尺寸/偏移/颜色逐层叠上去
@@ -929,8 +985,8 @@ export function createViewport(canvas, renderer, editor) {
           if (!image.naturalWidth) continue;
           const paint = tintedFlame(image, layer.color ?? "#ffffff", layer.alpha ?? 1);
           if (!paint) continue;
-          const width = plumeWidth * preview.widthScale * (layer.width ?? 1);
-          const height = plumeWidth * preview.lengthScale * (layer.length ?? 1);
+          const width = plumeWidth * envelopeScale * preview.widthScale * (layer.width ?? 1);
+          const height = plumeWidth * envelopeScale * preview.lengthScale * (layer.length ?? 1);
           const offsetX = (layer.offsetX ?? 0) * width;
           const offsetY = (layer.offsetY ?? 0) * height;
           ctx.globalAlpha = paint.alpha;
@@ -1090,7 +1146,7 @@ export function createViewport(canvas, renderer, editor) {
         return;
       }
     }
-    drawHingeMark(from, current?.placement === "fold" ? current.to : null);
+    drawHingeMark(from, ["fold", "move"].includes(current?.placement) ? current.to : null);
   }
 
   function drawTrackHinge() {
@@ -1098,7 +1154,7 @@ export function createViewport(canvas, renderer, editor) {
     const component = editor.activeComponent?.() ?? (concreteSelection ? editor.currentComponent?.() : null);
     if (!component || !visibleProject().components?.some(item => item.id === component.id)) return;
     const track = project().animation?.tracks.find((item) => item.componentId === component.id);
-    if (!track?.hingeType) return;
+    if (!track?.hingeType || track.hingeType === "move") return;
     if (track.hingeType === "parallelogram") {
       drawParallelogramHinge(track);
     } else if (track.hingeType === "fold" && track.axisLength > 0) {
@@ -1144,23 +1200,41 @@ export function createViewport(canvas, renderer, editor) {
     editor.status("measurement", "距离 " + distance);
   }
 
+  function referenceRotationHandle(reference) {
+    const top = reference.height / 2;
+    return {
+      tip: partScreen(reference, 0, top),
+      position: partScreen(reference, 0, top + 30 / view.scale),
+      pivot: toScreen(reference.x, reference.y),
+    };
+  }
+
   function drawReferenceFrame() {
     const reference = options.tool === "reference" && !space ? visibleReference() : null;
     if (!reference) return;
-    const bounds = referenceBounds(reference);
-    const topLeft = toScreen(bounds.minX, bounds.maxY);
-    const bottomRight = toScreen(bounds.maxX, bounds.minY);
+    const corners = referenceCorners.map(sign => {
+      const p = referenceCorner(reference, sign);
+      return toScreen(p.x, p.y);
+    });
     ctx.save();
     ctx.strokeStyle = "#bcf5e8";
     ctx.fillStyle = "#254669";
     ctx.lineWidth = 1.5;
     ctx.setLineDash([5, 4]);
-    ctx.strokeRect(topLeft.x, topLeft.y, bottomRight.x - topLeft.x, bottomRight.y - topLeft.y);
+    ctx.beginPath();
+    ctx.moveTo(corners[0].x, corners[0].y);
+    for (const p of corners.slice(1)) ctx.lineTo(p.x, p.y);
+    ctx.closePath();
+    ctx.stroke();
     ctx.setLineDash([]);
-    for (const sign of referenceCorners) {
-      const p = toScreen(reference.x + sign.x * reference.width / 2, reference.y + sign.y * reference.height / 2);
+    for (const p of corners) {
       ctx.fillRect(p.x - 4, p.y - 4, 8, 8);
       ctx.strokeRect(p.x - 4, p.y - 4, 8, 8);
+    }
+    const handle = referenceRotationHandle(reference);
+    drawRotationControl(handle);
+    if (gesture?.type === "reference" && gesture.angle !== undefined) {
+      tag(handle.position.x + 13, handle.position.y + 4, reference.rotation + "°");
     }
     ctx.restore();
   }
@@ -1505,6 +1579,12 @@ export function createViewport(canvas, renderer, editor) {
     const worldToScreen = (point) => toScreen(point.x, point.y);
     for (const instance of orderedInstances()) {
       if (memberIds && !memberIds.has(instance.id)) continue;
+      if (instance.kind === "panel" && instance.panelMasks?.length) {
+        if (maskedPanelInBox(instance, box, crossing, point => worldToScreen(rigidToWorld(instance, point)))) {
+          parts.push(instance);
+        }
+        continue;
+      }
       const vertices = hullVertices(instance).map(worldToScreen);
       const bodyIncluded = crossing
         ? withinHull(instance, worldToPart(instance, center)) ||
@@ -1588,11 +1668,21 @@ export function createViewport(canvas, renderer, editor) {
     return hit.instance.reflected ? frontDecal(hitInstanceDecal(hit.part, world), front) : front;
   }
 
-  function hitTopDecal(world, hitForeground, fairingIds) {
+  function hitTopDecal(world, surface, fairingIds) {
     const instances = orderedInstances();
+    let coveredByNormalLayer = false;
     for (let index = instances.length - 1; index >= 0; index--) {
       const front = instances[index];
-      if (hitForeground && isFairingArtwork(front, fairingIds)) break;
+      const coversPoint = front.id === surface?.part.id;
+      if (isFairingArtwork(front, fairingIds)) {
+        // The renderer draws each fairing normally and only promotes decals within one adjacent run of other parts.
+        if (coveredByNormalLayer) break;
+        if (coversPoint) {
+          const hit = hitSurfaceDecal(surface, world);
+          return hit ? { ...hit, part: surface.part } : null;
+        }
+        continue;
+      }
       let part = front;
       let hit = hitInstanceDecal(front, world);
       // Mirror instances are adjacent within their original part's layer.
@@ -1601,6 +1691,7 @@ export function createViewport(canvas, renderer, editor) {
         hit = frontDecal(hitInstanceDecal(part, world), hit);
       }
       if (hit) return { ...hit, part };
+      coveredByNormalLayer ||= coversPoint;
     }
     return null;
   }
@@ -1761,7 +1852,7 @@ export function createViewport(canvas, renderer, editor) {
     }
 
     const hit = hitPart(world);
-    const fairingIds = options.interiorPreview ? markedFairingIds(project()) : undefined;
+    const fairingIds = markedFairingIds(visibleProject());
     const hitForeground = options.interiorPreview && hit && !isFairingArtwork(hit.instance, fairingIds);
     const individual = !collectiveSelection();
     const selected = !movePart && individual && selectedPart();
@@ -1791,7 +1882,7 @@ export function createViewport(canvas, renderer, editor) {
     const editingPart = hit && active?.id === hit.part.id &&
       ["part", "station", "decal"].includes(editor.selection?.kind);
     const topDecal = individual && !movePart && project().decalsOnTop !== false
-      ? hitTopDecal(world, hitForeground, fairingIds) : null;
+      ? hitTopDecal(world, hit, fairingIds) : null;
     const hoveredGroup = hit && !editingPart && !topDecal && editor.groupForPart?.(hit.part.id);
     if (hoveredGroup) {
       const operation = beginGroup(hoveredGroup, start, world, "group-move", hit.instance);
@@ -1844,32 +1935,45 @@ export function createViewport(canvas, renderer, editor) {
   function beginReference(start, world) {
     const reference = visibleReference();
     if (!reference) return null;
+    const { x, y, width, height, rotation } = reference;
+    const origin = { x, y, width, height, rotation };
+    const handle = referenceRotationHandle(reference).position;
+    const drag = { type: "reference", start, from: world, origin, reference };
+    if (Math.hypot(start.x - handle.x, start.y - handle.y) <= 12) {
+      const angle = degrees(Math.atan2(world.y - y, world.x - x));
+      return { ...drag, angle, before: editor.history.snapshot };
+    }
+
     let corner, distance = 11;
     for (const sign of referenceCorners) {
-      const p = toScreen(reference.x + sign.x * reference.width / 2, reference.y + sign.y * reference.height / 2);
+      const point = referenceCorner(reference, sign);
+      const p = toScreen(point.x, point.y);
       const d = Math.hypot(p.x - start.x, p.y - start.y);
       if (d < distance) {
         distance = d;
         corner = sign;
       }
     }
-    const inside = Math.abs(world.x - reference.x) <= reference.width / 2 &&
-      Math.abs(world.y - reference.y) <= reference.height / 2;
+    const local = worldToRigid(reference, world);
+    const inside = Math.abs(local.x) <= width / 2 && Math.abs(local.y) <= height / 2;
     if (!inside && !corner) return null;
-    const { x, y, width, height } = reference;
-    return { type: "reference", start, from: world, origin: { x, y, width, height }, corner,
-      reference, before: editor.history.snapshot };
+    return { ...drag, corner, before: editor.history.snapshot };
   }
 
   function moveReference(current, p, world, event) {
-    const { start, from, origin, corner, reference } = current;
+    const { start, from, origin, corner, reference, angle } = current;
     const moved = Math.hypot(p.x - start.x, p.y - start.y) > 2;
     let geometry = origin;
-    if (moved) {
+    if (moved && angle !== undefined) {
+      const dx = world.x - origin.x, dy = world.y - origin.y;
+      if (Math.hypot(dx, dy) * view.scale < 3) return;
+      const target = origin.rotation + signedAngle(degrees(Math.atan2(dy, dx)) - angle);
+      const rotation = event.shiftKey ? Math.round(target / 15) * 15 : target;
+      geometry = { rotation: tidy(signedAngle(rotation)) };
+    } else if (moved) {
       const delta = xy(world.x - from.x, world.y - from.y);
       if (corner) {
-        const x = origin.x + corner.x * origin.width / 2;
-        const y = origin.y + corner.y * origin.height / 2;
+        const { x, y } = referenceCorner(origin, corner);
         geometry = resizeReference(origin, corner, xy(
           snapGrid(x + delta.x, event) - x,
           snapGrid(y + delta.y, event) - y,
@@ -1976,7 +2080,7 @@ export function createViewport(canvas, renderer, editor) {
       return;
     }
     if (editor.hingePlacement && !space && (!gesture || gesture.type === "hinge")) {
-      hover = gesture?.placement === "fold" ? hingeEndpoint(gesture.from, world, event) : snap(world, event);
+      hover = ["fold", "move"].includes(gesture?.placement) ? hingeEndpoint(gesture.from, world, event) : snap(world, event);
       if (gesture) gesture.to = hover;
       editor.status("coordinates", "X " + hover.x + "   Y " + hover.y + " m");
       redraw();
@@ -2139,10 +2243,10 @@ export function createViewport(canvas, renderer, editor) {
       if (!canceled && editor.hingePlacement?.type === current.placement) {
         const p = pixel(event);
         const drag = Math.hypot(p.x - current.start.x, p.y - current.start.y) >= 4;
-        if (current.placement === "fold") {
+        if (["fold", "move"].includes(current.placement)) {
           const end = hingeEndpoint(current.from, toWorld(p.x, p.y), event);
           if (drag && (end.x !== current.from.x || end.y !== current.from.y)) editor.placeHinge(current.from, end);
-          else editor.status("message", "在蓝图上拖出一条折叠轴");
+          else editor.status("message", current.placement === "move" ? "在蓝图上拖出移动方向" : "在蓝图上拖出一条折叠轴");
         } else if (current.placement === "parallelogram") {
           if (drag) editor.placeHinge(current.from, snap(toWorld(p.x, p.y), event));
           else editor.status("message", "在蓝图上拖出平行四边形铰链的定位矩形");

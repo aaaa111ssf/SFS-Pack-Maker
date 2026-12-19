@@ -6,10 +6,10 @@ import { GIMBAL_ARTWORK_FIELDS, MIN_ATTACHMENT_EDGE_WIDTH, normalizeAttachments,
 const dn = (key, zh) => (typeof window !== 'undefined' && window.sfsDefaultName ? window.sfsDefaultName(key) : zh);
 export const LIMIT = 200;
 export const MIN_INTERVAL = .01;
+export const MAX_AUTOSAVE_BYTES = 8 * 1024 * 1024;
 export const MAX_IMAGE_BYTES = 768 * 1024;
 export const MAX_REFERENCE_BYTES = 1024 * 1024;
-export const MAX_AUTOSAVE_BYTES = 8 * 1024 * 1024;
-export const MAX_PROJECT_PARTS = 500;
+export const MAX_PROJECT_PARTS = 2000;
 export const MAX_STROKE_POINTS = 1024;
 export const MAX_PIPE_BEND = 150;
 export const MAX_PANEL_VERTICES = 300;
@@ -22,7 +22,8 @@ export const RECOVERY_TUNING = Object.freeze({
   maxExtension: [4, 0.1, 300],
   maxSpeed: [10, 0.1, 100],
 });
-export const tidy = (value) => Math.round(value * 10000) / 10000;
+export const tidy = (value) => Math.round(value * 1000000) / 1000000;
+export const signedAngle = (angle) => ((angle + 180) % 360 + 360) % 360 - 180;
 export const clamp = (value, min, max) => Math.min(max, Math.max(min, value));
 export const createId = () => crypto.randomUUID();
 const STORAGE_KEY = "sfs-texture-editor/project-v1";
@@ -57,6 +58,75 @@ export function createTank(catalog, options = {}) {
   }, options);
 }
 
+// 按圆的方程铺一圈截面，拼出来就是个球
+function sphereProfile(diameter, segments = 32) {
+  const radius = diameter / 2;
+  // 截面间距不能小于 MIN_INTERVAL，球越小段数越少
+  const limit = Math.floor(diameter / (MIN_INTERVAL * 1.05));
+  const count = Math.max(4, Math.min(48, segments, limit));
+  const profile = [];
+  for (let index = 0; index <= count; index++) {
+    const y = diameter * index / count;
+    const half = Math.sqrt(Math.max(0, radius * radius - (y - radius) * (y - radius)));
+    profile.push({ id: createId(), y: tidy(y), width: tidy(Math.max(.02, half * 2)) });
+  }
+  return profile;
+}
+
+// 球形零件：按圆的方程铺一圈截面，拼出来就是个球
+export function createSphereTank(catalog, options = {}) {
+  const diameter = number(options.diameter ?? options.width ?? catalog.default.width ?? 2, .2, LIMIT);
+  return setPipeShape({
+    id: createId(), name: label(options.name, dn("sphere", "球形零件")),
+    x: number(options.x ?? 0, -LIMIT, LIMIT), y: number(options.y ?? 0, -LIMIT, LIMIT),
+    rotation: number(options.rotation ?? 0, -360, 360),
+    profile: sphereProfile(diameter, options.segments ?? 32),
+    material: defaultMaterial(catalog), decals: [],
+    sphere: true,
+    ...(options.mirror === true ? { mirror: true } : {}),
+    ...(options.front === true ? { front: true } : {}),
+  }, options);
+}
+
+// 判断一个零件是不是球形：带标记，或者截面宽度和圆方程对得上
+export function isSpherePart(part) {
+  if (!part || part.kind || !Array.isArray(part.profile) || part.profile.length < 7) return false;
+  if (part.sphere === true) return true;
+  const first = part.profile[0], last = part.profile.at(-1);
+  const diameter = last.y - first.y;
+  if (!(diameter > 0)) return false;
+  const radius = diameter / 2;
+  return part.profile.every((station) => {
+    const offset = station.y - first.y - radius;
+    const expected = Math.max(.02, 2 * Math.sqrt(Math.max(0, radius * radius - offset * offset)));
+    return Math.abs(station.width - expected) < .03;
+  });
+}
+
+// 改球形零件的直径：重铺截面，贴花跟着等比缩放
+export function resizeSpherePart(part, diameter) {
+  if (!part || part.kind) throw new Error("只有普通零件能改成球形");
+  const size = number(diameter, .2, LIMIT);
+  const old = part.profile.length ? part.profile.at(-1).y - part.profile[0].y : 0;
+  const segments = part.profile.length > 1 ? part.profile.length - 1 : 32;
+  part.profile = sphereProfile(size, segments);
+  part.sphere = true;
+  if (old > 0 && Math.abs(size - old) > 1e-9) {
+    const k = size / old;
+    for (const decal of part.decals ?? []) {
+      for (const key of ["x", "y", "width", "height"]) {
+        if (Number.isFinite(decal[key])) decal[key] = tidy(decal[key] * k);
+      }
+      if (Number.isFinite(decal.lineWidth)) decal.lineWidth = tidy(clamp(decal.lineWidth * k, .005, 5));
+      for (const point of decal.points ?? []) {
+        point.x = tidy(point.x * k);
+        point.y = tidy(point.y * k);
+      }
+    }
+  }
+  return part;
+}
+
 export function newProject(catalog) {
   const tank = createTank(catalog);
   return { version: 2, projectId: createId(), name: tank.name, parts: [tank] };
@@ -71,6 +141,59 @@ function componentRecord(id, name, memberIds, x = 0, y = 0, rotation = 0) {
     x: number(x, -LIMIT, LIMIT), y: number(y, -LIMIT, LIMIT), rotation: number(rotation, -360, 360) };
 }
 
+export function createAssemblyFolder(project, name) {
+  const folder = { id: createId(), name: label(name, "装配文件夹") };
+  (project.assemblyFolders ??= []).push(folder);
+  return folder;
+}
+
+export function renameAssemblyFolder(project, folderId, name) {
+  const folder = project.assemblyFolders?.find(item => item.id === folderId);
+  const nextName = label(name, "");
+  if (!folder || !nextName) return false;
+  folder.name = nextName;
+  return true;
+}
+
+export function setAssemblyFolderCollapsed(project, folderId, collapsed) {
+  const folder = project.assemblyFolders?.find(item => item.id === folderId);
+  if (!folder || typeof collapsed !== "boolean") return false;
+  if (collapsed) folder.collapsed = true;
+  else delete folder.collapsed;
+  return true;
+}
+
+export function setAssemblyFolderHidden(project, folderId, hidden) {
+  const folder = project.assemblyFolders?.find(item => item.id === folderId);
+  if (!folder || typeof hidden !== "boolean") return false;
+  if (hidden) folder.hidden = true;
+  else delete folder.hidden;
+  return true;
+}
+
+export function removeAssemblyFolder(project, folderId) {
+  const folders = project.assemblyFolders ?? [];
+  const remaining = folders.filter(folder => folder.id !== folderId);
+  if (remaining.length === folders.length) return false;
+  if (remaining.length) project.assemblyFolders = remaining;
+  else delete project.assemblyFolders;
+  for (const component of project.components ?? []) {
+    if (component.folderId === folderId) delete component.folderId;
+  }
+  return true;
+}
+
+export function setAssemblyFolder(project, componentId, folderId = null) {
+  const component = project.components?.find(item => item.id === componentId);
+  if (!component || component.parentId != null) return false;
+  if (folderId === null) delete component.folderId;
+  else {
+    if (!project.assemblyFolders?.some(folder => folder.id === folderId)) return false;
+    component.folderId = folderId;
+  }
+  return true;
+}
+
 function splitLayers(parts, matches) {
   const below = [], above = [];
   for (const part of parts) (matches(part) ? above : below).push(part);
@@ -78,7 +201,71 @@ function splitLayers(parts, matches) {
 }
 
 export function baseLayerOrder(parts, customLayerOrder = false) {
-  return customLayerOrder ? parts : splitLayers(parts, part => part.kind === "pipe").flat();
+  if (!customLayerOrder) return splitLayers(parts, part => part.kind === "pipe").flat();
+  // 手动层级模式下按层级数值排，数值一样就保持原来的先后；没填数值的排最后（新加的零件默认在最前）
+  if (!parts.some(part => Number.isFinite(part.layer))) return parts;
+  return parts
+    .map((part, index) => ({ part, index, layer: Number.isFinite(part.layer) ? part.layer : Infinity }))
+    .sort((a, b) => (a.layer === b.layer ? a.index - b.index : a.layer < b.layer ? -1 : 1))
+    .map(entry => entry.part);
+}
+
+const MAX_PART_LAYER = 1e6;
+const tidyLayer = (value) => Math.round(clamp(value, -MAX_PART_LAYER, MAX_PART_LAYER) * 1000) / 1000;
+
+// 零件按“前景优先、层级从小到大”排好，层级一样保持原顺序
+export function sortPartsByLayer(parts) {
+  return parts
+    .map((part, index) => ({ part, index }))
+    .sort((a, b) => {
+      const frontA = a.part.front === true ? 1 : 0, frontB = b.part.front === true ? 1 : 0;
+      if (frontA !== frontB) return frontA - frontB;
+      const layerA = Number.isFinite(a.part.layer) ? a.part.layer : Infinity;
+      const layerB = Number.isFinite(b.part.layer) ? b.part.layer : Infinity;
+      if (layerA !== layerB) return layerA < layerB ? -1 : 1;
+      return a.index - b.index;
+    })
+    .map(entry => entry.part);
+}
+
+// 统一改所有零件的层级数值（可传 Map 或普通对象），可选同时改前景固定
+export function applyPartLevels(project, levels, fronts) {
+  const read = (source, id) => (source instanceof Map ? source.get(id) : source?.[id]);
+  let changed = false;
+  for (const part of project.parts) {
+    const value = read(levels, part.id);
+    if (Number.isFinite(value)) {
+      const next = tidyLayer(value);
+      if (part.layer !== next) { part.layer = next; changed = true; }
+    }
+    if (fronts !== undefined) {
+      const pin = read(fronts, part.id);
+      if (pin === true && part.front !== true) { part.front = true; changed = true; }
+      else if (pin === false && part.front === true) { delete part.front; changed = true; }
+    }
+  }
+  const sorted = sortPartsByLayer(project.parts);
+  if (sorted.some((part, index) => part !== project.parts[index])) {
+    project.parts = sorted;
+    changed = true;
+  }
+  // 只要动过层级，就把手动顺序打开，管路也按数值走
+  const usesLevels = project.parts.some(part => Number.isFinite(part.layer));
+  if ((changed || usesLevels) && project.customLayerOrder !== true) {
+    project.customLayerOrder = true;
+    changed = true;
+  }
+  return changed;
+}
+
+// 上下移/置顶置底之后按数组里的新顺序把层级数值重排一遍，免得数值和数组顺序打架
+export function renumberPartLayers(project) {
+  if (!project.parts.some(part => Number.isFinite(part.layer))) return false;
+  // 数组里前景零件可能还夹在中间，先按“普通在前、前景在后”理顺
+  const ordered = splitLayers(project.parts, part => part.front === true).flat();
+  ordered.forEach((part, index) => { part.layer = index + 1; });
+  project.parts = sortPartsByLayer(project.parts);
+  return true;
 }
 
 export function isFairingArtwork(part, markedIds) {
@@ -257,8 +444,10 @@ export function componentSubtree(project, component) {
 
 export function hiddenComponentIds(project) {
   const components = project.components ?? [];
-  const hidden = componentDescendants(components, components.filter(component => component.hidden === true));
-  return new Set(hidden.map(({ id }) => id));
+  const hiddenFolders = new Set((project.assemblyFolders ?? []).filter(folder => folder.hidden === true).map(folder => folder.id));
+  const roots = components.filter(component => component.hidden === true ||
+    (component.parentId == null && hiddenFolders.has(component.folderId)));
+  return new Set(roots.length ? componentDescendants(components, roots).map(({ id }) => id) : []);
 }
 
 export function animatedComponentOwners(project, animation = project.animation) {
@@ -338,6 +527,7 @@ export function setComponentParents(project, ids, parentId = null) {
   for (const component of changed) {
     if (parentId === null) delete component.parentId;
     else component.parentId = parentId;
+    delete component.folderId;
   }
   return true;
 }
@@ -400,9 +590,22 @@ function pruneModuleGeometry(project) {
   for (const component of project.components ?? []) {
     const docking = component.gameModules?.docking;
     const attachments = component.attachments;
-    if (!docking?.face && !attachments?.edges.length) continue;
+    if (!docking?.face && !docking?.faces?.length && !attachments?.edges.length) continue;
     instances ??= partInstances(project);
-    if (docking?.face && !resolveContourEdge(project, component, docking.face, instances)) delete docking.face;
+    const validFace = face => {
+      const edge = resolveContourEdge(project, component, face, instances);
+      return edge && edge.width >= MIN_ATTACHMENT_EDGE_WIDTH - 1e-8;
+    };
+    if (docking?.face && !validFace(docking.face)) delete docking.face;
+    if (docking?.faces?.length) {
+      docking.faces = docking.faces.filter(validFace);
+      if (!docking.face && !docking.edge && docking.faces.length) {
+        docking.face = docking.faces.shift();
+        delete docking.activation;
+        delete docking.activationMode;
+      }
+      if (!docking.faces.length) delete docking.faces;
+    }
     if (attachments?.edges.length) {
       attachments.edges = attachments.edges.filter(ref => {
         if (ref.start) return true;
@@ -745,10 +948,6 @@ export function rotatePartSelection(project, ids, pivot, deltaDegrees, component
 }
 
 // Web Storage stores UTF-16 strings. Include the existing key in the payload budget.
-export function projectBytes(project) {
-  return storageBytes(JSON.stringify(project));
-}
-
 function number(value, min, max) {
   if (typeof value !== "number" || !Number.isFinite(value) || value < min || value > max) {
     throw new Error("项目坐标或尺寸超出范围");
@@ -778,7 +977,7 @@ function panelTurn(a, b, c) {
   return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 }
 
-function panelArea(vertices) {
+export function panelArea(vertices) {
   let doubleArea = 0;
   for (let i = 1; i < vertices.length - 1; i++) doubleArea += panelTurn(vertices[0], vertices[i], vertices[i + 1]);
   return Math.abs(doubleArea) / 2;
@@ -1066,10 +1265,22 @@ export function resolveContourEdge(project, component, face, instances) {
   if (matching) return { ...matching, part: instance, partName: instance.name, reflected: face.reflected };
 }
 
-export function resolveDockingFace(project, component) {
+export function resolveDockingFace(project, component, instances) {
   const docking = component?.gameModules?.docking;
   return docking?.edge ? resolveAttachmentSegment(component, docking.edge)
-    : resolveContourEdge(project, component, docking?.face);
+    : resolveContourEdge(project, component, docking?.face, instances);
+}
+
+export function resolveDockingFaces(project, component) {
+  const module = component?.gameModules?.docking;
+  if (!module?.face && !module?.edge && !module?.faces?.length) return [];
+  const instances = module.face || module.faces?.length ? partInstances(project) : undefined;
+  const primary = resolveDockingFace(project, component, instances);
+  const additional = (module.faces ?? []).flatMap(ref => {
+    const face = resolveContourEdge(project, component, ref, instances);
+    return face ? [{ ...face, ref }] : [];
+  });
+  return [primary, ...additional].filter(Boolean);
 }
 
 function resolveAttachmentSegment(component, segment) {
@@ -1179,6 +1390,7 @@ function normalizeReference(raw) {
     name: label(raw.name, "参考图"),
     x: number(raw.x, -LIMIT, LIMIT), y: number(raw.y, -LIMIT, LIMIT),
     width: number(raw.width, .005, 2 * LIMIT), height: number(raw.height, .005, 2 * LIMIT),
+    rotation: number(raw.rotation === undefined ? 0 : raw.rotation, -360, 360),
     opacity: number(raw.opacity, 0, 1), visible: raw.visible ?? true,
   };
 }
@@ -1264,10 +1476,34 @@ function normalizePackGeometry(raw) {
         height: number(box?.height, .05, LIMIT) })),
     };
   }
-  for (const [field, min, max] of [["bodySort", -16, 16], ["fairingExteriorSort", 0, 128]]) {
+  for (const [field, min, max] of [["bodySort", -16, 16], ["fairingExteriorSort", 0, 128], ["foregroundSort", 0, 128]]) {
     if (raw[field] === undefined) continue;
     if (!Number.isInteger(raw[field])) throw new Error("Pack 显示图层无效");
     result[field] = number(raw[field], min, max);
+  }
+  if (raw.foregroundPartIds !== undefined) {
+    const ids = raw.foregroundPartIds;
+    if (!Array.isArray(ids) || ids.length > MAX_PROJECT_PARTS || ids.some(id => typeof id !== "string") ||
+        new Set(ids).size !== ids.length) throw new Error("Pack 前景零件列表无效");
+    result.foregroundPartIds = [...ids];
+  }
+  if (raw.motionControls !== undefined) {
+    if (!Array.isArray(raw.motionControls) || raw.motionControls.length > 16) throw new Error("Pack 动画控制列表无效");
+    const assigned = new Set();
+    const ids = new Set();
+    result.motionControls = raw.motionControls.map(control => {
+      const { id, name, trackIds, zones } = control ?? {};
+      if (typeof id !== "string" || !/^[a-z][a-z0-9_]{0,31}$/.test(id) || ids.has(id) ||
+          !Array.isArray(trackIds) || !trackIds.length || !Array.isArray(zones) || !zones.length || zones.length > 16) {
+        throw new Error("Pack 动画控制设置无效");
+      }
+      ids.add(id);
+      for (const trackId of trackIds) {
+        if (typeof trackId !== "string" || assigned.has(trackId)) throw new Error("动画轨道只能分配给一个控制区域");
+        assigned.add(trackId);
+      }
+      return { id, name: label(name, id), trackIds: [...trackIds], zones: zones.map(polygon) };
+    });
   }
   if (raw.skipBuildCollider !== undefined) {
     if (typeof raw.skipBuildCollider !== "boolean") throw new Error("Pack 建造碰撞设置无效");
@@ -1321,6 +1557,26 @@ function normalizeComponents(raw, project, source, getId) {
   return components;
 }
 
+function importAssemblyFolders(raw, project, getId) {
+  if (!Array.isArray(raw.assemblyFolders)) throw new Error("装配文件夹列表无效");
+  const folderIds = new Map();
+  const folders = raw.assemblyFolders.map(folder => {
+    if (!folder || typeof folder !== "object" || Array.isArray(folder)) throw new Error("装配文件夹无效");
+    const id = getId(folder.id);
+    if (typeof folder.id === "string" && folder.id.trim() && folder.id.length <= 128 && !folderIds.has(folder.id)) {
+      folderIds.set(folder.id, id);
+    }
+    return { id, name: label(folder.name, "装配文件夹"),
+      ...(folder.collapsed === true ? { collapsed: true } : {}),
+      ...(folder.hidden === true ? { hidden: true } : {}) };
+  });
+  if (folders.length) project.assemblyFolders = folders;
+  for (const [index, component] of (project.components ?? []).entries()) {
+    const folderId = folderIds.get(raw.components[index].folderId);
+    if (component.parentId == null && folderId !== undefined) component.folderId = folderId;
+  }
+}
+
 function normalizeMaterial(raw, base, catalog) {
   const material = { ...base };
   for (const [key, collection] of Object.entries({ color: "colors", shape: "shapes", shadow: "shadows" })) {
@@ -1329,7 +1585,22 @@ function normalizeMaterial(raw, base, catalog) {
   }
   if (isHex(raw?.tint)) material.tint = raw.tint;
   if (raw?.intensity != null) material.intensity = number(raw.intensity, 0, 2.5);
+  if (typeof raw?.flipX === "boolean") material.flipX = raw.flipX;
+  else delete material.flipX;
   return material;
+}
+
+function normalizeMirrorMaterial(part, catalog) {
+  const { mirrorMaterial, mirrorShadow } = part;
+  let raw = mirrorMaterial;
+  if (raw === undefined && mirrorShadow) {
+    const { shadow, intensity, flipX } = mirrorShadow;
+    raw = { shadow, intensity, flipX };
+  }
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return;
+  const settings = normalizeMaterial(raw, {}, catalog);
+  if (raw.follow === true) settings.follow = true;
+  if (mirrorMaterial !== undefined || Object.keys(settings).length) return settings;
 }
 
 function normalizePanelVertices(raw, getId) {
@@ -1403,6 +1674,7 @@ function normalizePart(raw, catalog, getId) {
   }
   const id = getId(raw.id);
   const material = normalizeMaterial(raw.material, defaultMaterial(catalog), catalog);
+  const mirrorMaterial = normalizeMirrorMaterial(raw, catalog);
   const profile = raw.profile.map((station) => ({ id: getId(station?.id),
     y: number(station?.y, -LIMIT, LIMIT), width: number(station?.width, .02, LIMIT),
     ...(station?.material ? { material: normalizeMaterial(station.material, material, catalog) } : {}),
@@ -1430,8 +1702,11 @@ function normalizePart(raw, catalog, getId) {
     ...(raw.kind === "panel" ? { kind: "panel", vertices: normalizePanelVertices(raw.vertices, getId) } : {}),
     ...(panelMasks.length ? { panelMasks } : {}),
     ...(raw.mirror === true ? { mirror: true } : {}),
+    ...(mirrorMaterial ? { mirrorMaterial } : {}),
     ...(axis ? { mirrorAxis: { axisX: axis.axisX, rotation: axis.rotation } } : {}),
     ...(raw.front === true ? { front: true } : {}),
+    ...(raw.sphere === true ? { sphere: true } : {}),
+    ...(Number.isFinite(raw.layer) ? { layer: tidyLayer(raw.layer) } : {}),
   }, raw);
 }
 
@@ -1470,6 +1745,7 @@ export function importProject(raw, catalog) {
     const components = normalizeComponents(raw.components, project, source, getId);
     if (components.length) project.components = components;
   }
+  if (raw.version === 2 && raw.assemblyFolders !== undefined) importAssemblyFolders(raw, project, getId);
   if (raw.version === 2 && raw.animation !== undefined) {
     project.animation = normalizeAnimation(raw.animation, project.components ?? []);
     effectiveAnimation(project);
@@ -1482,10 +1758,82 @@ export function importProject(raw, catalog) {
   return project;
 }
 
-export function makeHistory(catalog, notify) {
+export function projectBytes(project) {
+  return storageBytes(JSON.stringify(project));
+}
+
+// 自动保存：优先存 IndexedDB（容量大、可留备份），不支持时退回 localStorage
+const AUTOSAVE_BACKUP_KEY = STORAGE_KEY + "-backup";
+const AUTOSAVE_DB = "sfs-pack-maker";
+const AUTOSAVE_STORE = "autosave";
+export const MAX_INDEXED_AUTOSAVE_BYTES = 64 * 1024 * 1024;
+
+function openAutosaveDb() {
+  if (typeof indexedDB === "undefined") return Promise.resolve(null);
+  return new Promise((resolve) => {
+    let request;
+    try {
+      request = indexedDB.open(AUTOSAVE_DB, 1);
+    } catch {
+      resolve(null);
+      return;
+    }
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains(AUTOSAVE_STORE)) db.createObjectStore(AUTOSAVE_STORE);
+    };
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => resolve(null);
+    request.onblocked = () => resolve(null);
+  });
+}
+
+function autosaveStore(db) {
+  const run = (mode, action) => new Promise((resolve, reject) => {
+    let request;
+    try {
+      const transaction = db.transaction(AUTOSAVE_STORE, mode);
+      request = action(transaction.objectStore(AUTOSAVE_STORE));
+      transaction.oncomplete = () => resolve(request ? request.result : undefined);
+      transaction.onerror = () => reject(transaction.error || new Error("自动保存失败"));
+      transaction.onabort = () => reject(transaction.error || new Error("自动保存被中断"));
+    } catch (error) {
+      reject(error);
+    }
+  });
+  return {
+    get: (key) => run("readonly", (store) => store.get(key)),
+    put: (key, value) => run("readwrite", (store) => store.put(value, key)),
+    remove: (key) => run("readwrite", (store) => store.delete(key)),
+  };
+}
+
+export async function makeHistory(catalog, notify) {
+  const db = await openAutosaveDb();
+  const idb = db ? autosaveStore(db) : null;
+  const limit = idb ? MAX_INDEXED_AUTOSAVE_BYTES : MAX_AUTOSAVE_BYTES;
+  // 两个槽：main 是当前存档，backup 是上一份好的，主存档坏了就靠它恢复
+  const slotKey = (slot) => (slot === "main" ? STORAGE_KEY : AUTOSAVE_BACKUP_KEY);
+  const readSlot = async (slot) => {
+    if (idb) {
+      try { return (await idb.get(slot)) ?? null; } catch { return null; }
+    }
+    try { return localStorage.getItem(slotKey(slot)); } catch { return null; }
+  };
+  const writeSlot = async (slot, value) => {
+    if (idb) return idb.put(slot, value);
+    localStorage.setItem(slotKey(slot), value);
+  };
+  const removeSlot = async (slot) => {
+    if (idb) return idb.remove(slot);
+    localStorage.removeItem(slotKey(slot));
+  };
+
   let project = newProject(catalog);
   const undo = [], redo = [];
   let saveProblem = null;
+  let savedText = "";
+  let chain = Promise.resolve();
   const reportSaveProblem = (message) => {
     if (saveProblem !== message) notify(message, { autosave: "failed" });
     saveProblem = message;
@@ -1495,34 +1843,91 @@ export function makeHistory(catalog, notify) {
     saveProblem = null;
     notify("", { autosave: "recovered" });
   };
-  const save = (serialized = JSON.stringify(project)) => {
-    if (storageBytes(serialized) > MAX_AUTOSAVE_BYTES) {
-      reportSaveProblem(`项目超过 ${MAX_AUTOSAVE_BYTES / (1024 * 1024)} MiB 自动保存上限，请导出 JSON 项目`);
-      return;
-    }
+
+  const parseSaved = (raw) => {
+    if (!raw) return null;
     try {
-      localStorage.setItem(STORAGE_KEY, serialized);
-      clearSaveProblem();
+      const previous = JSON.parse(raw);
+      const restored = importProject(previous, catalog);
+      return { project: restored, migrated: previous.version === 1 || previous.projectId !== restored.projectId };
     } catch {
-      reportSaveProblem("浏览器无法自动保存，请导出 JSON 项目");
+      return null;
     }
   };
-  try {
-    const stored = localStorage.getItem(STORAGE_KEY);
-    if (stored) {
-      const previous = JSON.parse(stored);
-      project = importProject(previous, catalog);
-      if (previous.version === 1 || previous.projectId !== project.projectId) save();
-    } else save();
-  } catch {
-    notify("上次项目无法恢复，已打开油箱模板");
+
+  const mainRaw = await readSlot("main");
+  let restored = parseSaved(mainRaw);
+  let source = restored ? "main" : "";
+  let backupRaw = null;
+  // 主存档没有或者解析失败，才去翻备份
+  if (!restored) {
+    backupRaw = await readSlot("backup");
+    restored = parseSaved(backupRaw);
+    if (restored) source = "backup";
   }
+  // 老版本存在 localStorage 里，搬进 IndexedDB
+  let legacyRaw = null;
+  if (!restored && idb && !mainRaw && !backupRaw) {
+    try { legacyRaw = localStorage.getItem(STORAGE_KEY); } catch { legacyRaw = null; }
+    restored = parseSaved(legacyRaw);
+    if (restored) source = "legacy";
+  }
+  let needsSave = false;
+  if (restored) {
+    project = restored.project;
+    if (source === "backup") {
+      notify("主存档损坏，已从备份恢复");
+      needsSave = true;
+    } else if (restored.migrated) {
+      needsSave = true;
+    } else {
+      savedText = source === "main" ? mainRaw : legacyRaw;
+      if (source === "legacy") needsSave = true;
+    }
+  } else {
+    if (mainRaw || backupRaw || legacyRaw) notify("上次项目无法恢复，已打开油箱模板");
+    needsSave = true;
+  }
+
+  const save = (serialized = JSON.stringify(project)) => {
+    if (storageBytes(serialized) > limit) {
+      reportSaveProblem(`项目超过 ${limit / (1024 * 1024)} MiB 自动保存上限，请导出 JSON 项目`);
+      return chain;
+    }
+    if (serialized === savedText) return chain;
+    chain = chain.then(async () => {
+      try {
+        // 先把上一份好的存档留作备份，再写新的
+        if (savedText && savedText !== serialized) {
+          try { await writeSlot("backup", savedText); } catch { /* 空间不够就先不备份 */ }
+        }
+        try {
+          await writeSlot("main", serialized);
+        } catch (error) {
+          // 写不进去就删掉备份腾地方再试一次
+          await removeSlot("backup").catch(() => {});
+          await writeSlot("main", serialized);
+        }
+        savedText = serialized;
+        if (idb) { try { localStorage.removeItem(STORAGE_KEY); } catch { /* 清不掉也不影响 */ } }
+        clearSaveProblem();
+      } catch {
+        reportSaveProblem("浏览器无法自动保存，请导出 JSON 项目");
+      }
+    });
+    return chain;
+  };
+
+  if (needsSave) await save();
+
   return {
     get project() { return project; },
     get canUndo() { return Boolean(undo.length); },
     get canRedo() { return Boolean(redo.length); },
     get snapshot() { return structuredClone(project); },
     replace(value) { project = value; },
+    // 等自动保存队列写完（测试和导出前用）
+    flush() { return chain; },
     commit(previous) {
       pruneModuleGeometry(project);
       const serialized = JSON.stringify(project);
@@ -1575,6 +1980,29 @@ export function download(blob, name) {
   const anchor = document.createElement("a");
   anchor.href = url;
   anchor.download = name;
-  anchor.click();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  const native = window.chrome?.webview;
+  if (!native || native.__sfsWeb) {
+    anchor.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    return;
+  }
+
+  return new Promise((resolve, reject) => {
+    const cleanup = () => {
+      native.removeEventListener("message", receive);
+      URL.revokeObjectURL(url);
+    };
+    function receive({ data }) {
+      if (data?.type !== "editor-download-result" || data.id !== url) return;
+      cleanup();
+      if (data.ok || data.canceled) resolve(data);
+      else reject(new Error(data.message || "无法写入文件"));
+    }
+    native.addEventListener("message", receive);
+    try { anchor.click(); }
+    catch (error) {
+      cleanup();
+      reject(error);
+    }
+  });
 }

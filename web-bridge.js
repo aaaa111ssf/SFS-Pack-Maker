@@ -146,6 +146,19 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warmUp);
   else warmUp();
 
+  // 用户取消：直接废掉当前线程，下一次导出会重新起引擎
+  function cancelExport() {
+    if (!pending.size) return false;
+    worker?.terminate();
+    worker = null;
+    engineReady = false;
+    engineFailed = '';
+    for (const job of pending.values()) job.resolve({ ok: false, canceled: true, message: '已取消导出' });
+    pending.clear();
+    chipState('已取消导出', 0, 'ready');
+    return true;
+  }
+
   function runExport(payload, timeout = 300000) {
     return new Promise((resolve) => {
       if (!worker && !startEngine()) {
@@ -251,6 +264,10 @@
   // ---- 消息分发 ----
   async function handle(message) {
     const { type, id } = message;
+    if (type === 'cancel-export') {
+      cancelExport();
+      return;
+    }
     if (type === 'export-solar-pack') {
       const payload = message.payload || {};
       chip.classList.remove('is-hidden');
@@ -259,6 +276,11 @@
       const result = await runExport(payload);
       if (!result.ok) {
         packProgress(null);
+        if (result.canceled) {
+          packStatus('已取消导出', 'ok');
+          emit({ type: 'solar-pack-result', id, ok: false, canceled: true, message: '已取消导出' });
+          return;
+        }
         chipState('导出失败', 0, 'error');
         packStatus(result.message || 'SFS 零件包导出失败。', 'error');
         emit({ type: 'solar-pack-result', id, ok: false, message: result.message || 'SFS 零件包导出失败。' });
