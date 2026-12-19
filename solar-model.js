@@ -14,7 +14,7 @@ const DEFAULT_PARALLELOGRAM_STRETCH = .2;
 const MAX_HINGE_LENGTH = 2 * LIMIT * Math.SQRT2;
 const DEGREES_TO_RADIANS = Math.PI / 180;
 const VISIBILITY_LEAD = .00001;
-const tidy = (value) => Math.round(value * 10000) / 10000;
+const tidy = (value) => Math.round(value * 1000000) / 1000000;
 const clamp = (value, min, max) => Math.max(min, Math.min(max, value));
 
 function bounded(value, min, max, label) {
@@ -26,7 +26,7 @@ function bounded(value, min, max, label) {
 
 function normalizeHinge(raw) {
   if (raw.hingeType === undefined) return {};
-  if (raw.hingeType === "rotate") return { hingeType: "rotate" };
+  if (raw.hingeType === "rotate" || raw.hingeType === "move") return { hingeType: raw.hingeType };
   if (raw.hingeType === "parallelogram") {
     const direction = raw.direction ?? 1;
     if (direction !== 1 && direction !== -1) throw new Error("平行四边形变形方向无效");
@@ -71,9 +71,9 @@ export function newTrack(component, x = component.x, y = component.y, options = 
   } else if (hinge.hingeType === "rotate") {
     keys[0].rotation = 90;
     keys[0].scaleX = 1;
-  } else if (hinge.hingeType === "parallelogram") {
+  } else if (hinge.hingeType === "move" || hinge.hingeType === "parallelogram") {
     keys[0].scaleX = 1;
-    keys[1].rotation = 90;
+    if (hinge.hingeType === "parallelogram") keys[1].rotation = 90;
   }
   return {
     componentId: component.id,
@@ -125,6 +125,27 @@ function sequenceTicks(seconds) {
 function trackKeyAngle(track, time) {
   const key = keyAt(track.keys, time);
   return track.hingeType === "fold" ? keyFoldAngle(key) : key.rotation;
+}
+
+function moveEndpoints(step, start) {
+  if (step.fromX !== undefined) {
+    const { fromX, fromY, toX, toY } = step;
+    return { fromX, fromY, toX, toY };
+  }
+  const { x, y } = start;
+  return { fromX: x, fromY: y, toX: tidy(x + step.dx), toY: tidy(y + step.dy) };
+}
+
+export function moveStepEndpoints(step, steps, track) {
+  if (step.fromX !== undefined) return moveEndpoints(step);
+  let position = track ? keyAt(track.keys, 1) : { x: 0, y: 0 };
+  for (const earlier of steps) {
+    if (earlier.id === step.id) break;
+    if (earlier.componentId !== step.componentId || earlier.mode !== "move") continue;
+    const { toX, toY } = moveEndpoints(earlier, position);
+    position = { x: toX, y: toY };
+  }
+  return moveEndpoints(step, position);
 }
 
 export function sequenceSteps(animation) {
@@ -187,6 +208,7 @@ function normalizeSequence(raw, tracks) {
   }
   const ids = new Set();
   const modes = new Map();
+  const positions = new Map();
   const simultaneous = new Set();
   const steps = raw.steps.map((step, index) => {
     const id = step?.id;
@@ -198,7 +220,7 @@ function normalizeSequence(raw, tracks) {
     ids.add(id);
     const track = tracks.get(componentId);
     if (!track) throw new Error("动作步骤需要指向一个已有铰链");
-    if (mode !== undefined && mode !== "angle" && mode !== "track") throw new Error("动作步骤模式无效");
+    if (mode !== undefined && !["angle", "track", "move"].includes(mode)) throw new Error("动作步骤模式无效");
     if (modes.get(componentId) === "track" || (mode === "track" && modes.has(componentId))) {
       throw new Error("使用原关键帧的铰链只能有一个步骤。若要添加多步，请改用角度动作。");
     }
@@ -210,17 +232,38 @@ function normalizeSequence(raw, tracks) {
     if (!withPrevious) simultaneous.clear();
     if (simultaneous.has(componentId)) throw new Error("同一铰链在同一时刻只能执行一个动作");
     simultaneous.add(componentId);
-    const { min: minAngle, max: maxAngle } = trackAngleRange(track);
     const duration = bounded(step.duration, MIN_ANIMATION_DURATION, MAX_ANIMATION_DURATION, "动作时长");
+    const common = { id, componentId, duration,
+      ...(mode !== undefined ? { mode } : {}),
+      ...(withPrevious ? { withPrevious } : {}),
+    };
+    if (mode === "move") {
+      if (["fromX", "fromY", "toX", "toY"].some(field => step[field] !== undefined)) {
+        const fromX = bounded(step.fromX, -LIMIT, LIMIT, "初始 X 偏移");
+        const fromY = bounded(step.fromY, -LIMIT, LIMIT, "初始 Y 偏移");
+        const toX = bounded(step.toX, -LIMIT, LIMIT, "最终 X 偏移");
+        const toY = bounded(step.toY, -LIMIT, LIMIT, "最终 Y 偏移");
+        if (fromX === toX && fromY === toY) throw new Error("初始位置和最终位置不能相同");
+        positions.set(componentId, { x: toX, y: toY });
+        return { ...common, fromX, fromY, toX, toY };
+      }
+      const dx = bounded(step.dx, -LIMIT, LIMIT, "横向移动距离");
+      const dy = bounded(step.dy, -LIMIT, LIMIT, "纵向移动距离");
+      if (dx === 0 && dy === 0) throw new Error("请输入横向或纵向移动距离");
+      const previous = positions.get(componentId) ?? keyAt(track.keys, 1);
+      positions.set(componentId, {
+        x: bounded(tidy(previous.x + dx), -LIMIT, LIMIT, "累计横向偏移"),
+        y: bounded(tidy(previous.y + dy), -LIMIT, LIMIT, "累计纵向偏移"),
+      });
+      return { ...common, dx, dy };
+    }
+    const { min: minAngle, max: maxAngle } = trackAngleRange(track);
     const from = mode === "track" && step.fromAngle === undefined ? trackKeyAngle(track, 0) : step.fromAngle;
     const to = mode === "track" && step.toAngle === undefined ? trackKeyAngle(track, 1) : step.toAngle;
     return {
-      id, componentId,
-      ...(mode !== undefined ? { mode } : {}),
-      ...(withPrevious ? { withPrevious } : {}),
+      ...common,
       fromAngle: bounded(from, minAngle, maxAngle, "动作起始角度"),
       toAngle: bounded(to, minAngle, maxAngle, "动作结束角度"),
-      duration,
     };
   });
   if ((sequenceTiming(steps).at(-1)?.elapsed ?? 0) > sequenceTicks(MAX_ANIMATION_DURATION)) {
@@ -311,34 +354,41 @@ export function resolveSequence(animation) {
   const stages = sequenceSteps(animation);
   const timing = sequenceTiming(stages);
   const totalTicks = timing.at(-1)?.elapsed ?? 0;
-  const timelines = new Map();
+  const stagesByTrack = new Map();
   for (const [index, step] of stages.entries()) {
-    const { start, end } = timing[index];
-    if (step.mode === "track") {
-      timelines.set(step.componentId, { start, end });
-      continue;
-    }
-    let timeline = timelines.get(step.componentId);
-    if (!timeline) {
-      timeline = { angle: step.fromAngle, keys: new Map([[0, step.fromAngle]]) };
-      timelines.set(step.componentId, timeline);
-    }
-    timeline.keys.set(start, timeline.angle);
-    timeline.angle = step.toAngle;
-    timeline.keys.set(end, timeline.angle);
+    const entries = stagesByTrack.get(step.componentId) ?? [];
+    entries.push({ step, ...timing[index] });
+    stagesByTrack.set(step.componentId, entries);
   }
 
   const tracks = animation.tracks.map(track => {
-    const timeline = timelines.get(track.componentId);
+    const entries = stagesByTrack.get(track.componentId);
     const rest = keyAt(track.keys, 1);
-    if (!timeline) return { ...track, keys: [{ ...rest, t: 0 }, { ...rest, t: 1 }] };
-    if (!timeline.keys) return { ...track, keys: retimeTrack(track, timeline, totalTicks) };
-    timeline.keys.set(totalTicks, timeline.angle);
+    if (!entries) return { ...track, keys: [{ ...rest, t: 0 }, { ...rest, t: 1 }] };
+    if (entries[0].step.mode === "track") return { ...track, keys: retimeTrack(track, entries[0], totalTicks) };
     const angleField = track.hingeType === "fold" ? "foldAngle" : "rotation";
-    const keys = [...timeline.keys].map(([elapsed, angle]) => ({
-      ...rest, t: elapsed / totalTicks, [angleField]: angle,
-    }));
-    return { ...track, keys };
+    const initialAngle = entries.find(({ step }) => step.mode !== "move")?.step.fromAngle ?? trackKeyAngle(track, 1);
+    let pose = { ...rest, [angleField]: initialAngle };
+    const firstMove = entries.find(({ step }) => step.mode === "move")?.step;
+    if (firstMove?.fromX !== undefined) pose = { ...pose, x: firstMove.fromX, y: firstMove.fromY };
+    const keys = new Map([[0, pose]]);
+    for (const { step, start, end } of entries) {
+      if (step.mode === "move") {
+        const { fromX, fromY, toX, toY } = moveEndpoints(step, pose);
+        if (start > 0 && (fromX !== pose.x || fromY !== pose.y)) {
+          // Keep the preceding pose until one tick before a disconnected move starts.
+          keys.set(start - 1, pose);
+        }
+        keys.set(start, { ...pose, x: fromX, y: fromY });
+        pose = { ...pose, x: toX, y: toY };
+      } else {
+        keys.set(start, pose);
+        pose = { ...pose, [angleField]: step.toAngle };
+      }
+      keys.set(end, pose);
+    }
+    keys.set(totalTicks, pose);
+    return { ...track, keys: [...keys].sort(([a], [b]) => a - b).map(([elapsed, key]) => ({ ...key, t: elapsed / totalTicks })) };
   });
 
   return { duration: stages.length ? totalTicks / SEQUENCE_TICKS_PER_SECOND : animation.duration, tracks };

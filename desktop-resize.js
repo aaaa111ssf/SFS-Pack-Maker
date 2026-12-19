@@ -17,7 +17,7 @@
   function save() {
     try { localStorage.setItem(KEY, JSON.stringify(state)); } catch (e) { /* 忽略 */ }
   }
-  function clamp(v) { return Math.max(MIN, Math.min(MAX, v)); }
+  function clamp(v) { return Math.round(Math.max(MIN, Math.min(MAX, v)) * 100) / 100; }
 
   function reposition() {
     var sides = ['left', 'right'];
@@ -65,9 +65,9 @@
       return el ? el.getBoundingClientRect().width : (side === 'left' ? 224 : 247);
     }
     function beginInput() {
-      var v = window.prompt('面板宽度（像素）', String(Math.round(currentWidth())));
+      var v = window.prompt('面板宽度（像素，可带小数）', String(Math.round(currentWidth() * 100) / 100));
       if (v == null) return;
-      var n = parseInt(v, 10);
+      var n = parseFloat(v);
       if (Number.isFinite(n)) { state[side] = clamp(n); apply(); save(); }
     }
 

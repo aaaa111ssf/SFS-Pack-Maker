@@ -49,13 +49,34 @@
     }, 2600);
   }
 
+  // 崩溃或超时后废弃线程，让当前任务及时失败、下一次导出重新启动。
+  function failEngine(message) {
+    engineFailed = message;
+    engineReady = false;
+    worker?.terminate();
+    worker = null;
+    chip.classList.remove('is-hidden');
+    chipState('导出引擎加载失败 · 点这里重试', 0, 'error');
+    for (const job of pending.values()) job.resolve({ ok: false, message });
+    pending.clear();
+  }
+
   function startEngine() {
-    if (worker) return;
+    if (worker) return true;
     engineFailed = '';
+    engineReady = false;
     chip.classList.remove('is-hidden');
     chipState('正在启动导出引擎…', 0.02, 'loading');
-    worker = new Worker('./pyodide-worker.js');
-    worker.onmessage = ({ data }) => {
+    let instance;
+    try {
+      instance = new Worker('./pyodide-worker.js');
+    } catch (error) {
+      failEngine('导出引擎启动失败：' + (error?.message || String(error)));
+      return false;
+    }
+    worker = instance;
+    instance.onmessage = ({ data }) => {
+      if (worker !== instance) return;
       if (data.type === 'progress') {
         chipState(data.text, data.ratio, engineReady ? 'ready' : 'loading');
         // 导出对话框开着时同步进度条
@@ -73,26 +94,23 @@
       } else if (data.type === 'log') {
         console.warn('[python]', data.text);
       } else if (data.type === 'fatal') {
-        engineFailed = data.message;
-        worker.terminate();
-        worker = null;
-        chipState('导出引擎加载失败 · 点这里重试', 0, 'error');
-        for (const [id, job] of pending) {
-          pending.delete(id);
-          job.resolve({ ok: false, message: '导出引擎加载失败：' + data.message });
-        }
+        failEngine('导出引擎加载失败：' + data.message);
       }
     };
-    worker.onerror = (event) => {
-      engineFailed = event.message || '脚本错误';
-      chipState('导出引擎加载失败 · 点这里重试', 0, 'error');
+    instance.onerror = (event) => {
+      if (worker !== instance) return;
+      failEngine('导出引擎运行失败：' + (event.message || '脚本错误'));
     };
+    instance.onmessageerror = () => {
+      if (worker !== instance) return;
+      failEngine('导出引擎返回的数据无法读取，请重试。');
+    };
+    return true;
   }
 
   chip.addEventListener('click', () => {
     if (chip.dataset.state !== 'error') return;
-    worker?.terminate();
-    worker = null;
+    failEngine('导出引擎已重新启动，请重试。');
     startEngine();
   });
 
@@ -128,37 +146,66 @@
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', warmUp);
   else warmUp();
 
+  // 用户取消：直接废掉当前线程，下一次导出会重新起引擎
+  function cancelExport() {
+    if (!pending.size) return false;
+    worker?.terminate();
+    worker = null;
+    engineReady = false;
+    engineFailed = '';
+    for (const job of pending.values()) job.resolve({ ok: false, canceled: true, message: '已取消导出' });
+    pending.clear();
+    chipState('已取消导出', 0, 'ready');
+    return true;
+  }
+
   function runExport(payload, timeout = 300000) {
     return new Promise((resolve) => {
-      if (!worker) startEngine();
+      if (!worker && !startEngine()) {
+        resolve({ ok: false, message: engineFailed });
+        return;
+      }
       const id = 'web-' + (++seq);
       const timer = setTimeout(() => {
-        pending.delete(id);
-        resolve({ ok: false, message: '打包超时，请降低导出分辨率或分装配导出。' });
+        if (pending.has(id)) failEngine('打包超时，请降低导出分辨率或分装配导出。');
       }, timeout);
       pending.set(id, {
         resolve: (result) => { clearTimeout(timer); resolve(result); },
       });
-      const compress = document.getElementById('mod-pack-compress')?.checked !== false;
-      // 剧情/作者/版本从对话框读，直接塞进 payload
-      const info = {};
-      for (const [key, id] of [['version', 'mod-pack-version'], ['author', 'mod-pack-author'],
-        ['description', 'mod-pack-description']]) {
-        const value = document.getElementById(id)?.value?.trim();
-        if (value) info[key] = value.slice(0, 200);
+      try {
+        const compress = document.getElementById('mod-pack-compress')?.checked !== false;
+        // 剧情/作者/版本从对话框读，直接塞进 payload
+        const info = {};
+        for (const [key, id] of [['version', 'mod-pack-version'], ['author', 'mod-pack-author'],
+          ['description', 'mod-pack-description']]) {
+          const value = document.getElementById(id)?.value?.trim();
+          if (value) info[key] = value.slice(0, 200);
+        }
+        if (Object.keys(info).length) payload.meta = info;
+        const platforms = [...document.querySelectorAll('#mod-pack-platforms input:checked')].map(input => input.value);
+        worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress,
+          platforms: platforms.length ? platforms : ['android'] });
+      } catch (error) {
+        const job = pending.get(id);
+        pending.delete(id);
+        job?.resolve({ ok: false, message: '无法发送导出任务：' + (error?.message || String(error)) });
       }
-      if (Object.keys(info).length) payload.meta = info;
-      const platforms = [...document.querySelectorAll('#mod-pack-platforms input:checked')].map(input => input.value);
-      worker.postMessage({ type: 'export', id, payload: JSON.stringify(payload), compress,
-        platforms: platforms.length ? platforms : ['android'] });
     });
   }
 
   // ---- 文件名规则跟桌面版一致 ----
-  function packFileName(payload) {
+  function packFileName(payload, info) {
     let name = String(payload?.name ?? '').trim().slice(0, 80).replace(/[\\/:*?"<>|]/g, '_');
     if (!name) name = 'SFS-MOD';
-    return name + '-Android.pack';
+    let platforms = info?.platforms;
+    if (typeof info === 'string') {
+      try { platforms = JSON.parse(info)?.platforms; } catch { /* older exporter result */ }
+    }
+    const labels = { android: 'Android', win: 'Windows', windows: 'Windows', ios: 'iOS', mac: 'macOS' };
+    const suffix = Array.isArray(platforms) && platforms.length
+      ? [...new Set(platforms)].map((platform) => labels[platform]).filter(Boolean).join('-')
+      : 'Android';
+    return name + '-' + (suffix || 'Android') + '.pack';
   }
 
   function saveFile(bytes, name, type = 'application/octet-stream') {
@@ -184,6 +231,11 @@
     const parts = [Math.round(size / 1024) + ' KB'];
     if (data?.platforms?.length > 1) parts.push(data.platforms.length + ' 平台');
     if (data?.compressed) parts.push('已压缩');
+    if (Array.isArray(data?.portableWarnings) && data.portableWarnings.length) {
+      const warnings = data.portableWarnings;
+      const shown = warnings.slice(0, 8).join('；');
+      parts.push(`⚠ ${warnings.length} 项贴图未转换：${shown}${warnings.length > 8 ? '；另有 ' + (warnings.length - 8) + ' 项' : ''}`);
+    }
     return parts.join(' · ');
   }
 
@@ -212,6 +264,10 @@
   // ---- 消息分发 ----
   async function handle(message) {
     const { type, id } = message;
+    if (type === 'cancel-export') {
+      cancelExport();
+      return;
+    }
     if (type === 'export-solar-pack') {
       const payload = message.payload || {};
       chip.classList.remove('is-hidden');
@@ -220,13 +276,18 @@
       const result = await runExport(payload);
       if (!result.ok) {
         packProgress(null);
+        if (result.canceled) {
+          packStatus('已取消导出', 'ok');
+          emit({ type: 'solar-pack-result', id, ok: false, canceled: true, message: '已取消导出' });
+          return;
+        }
         chipState('导出失败', 0, 'error');
         packStatus(result.message || 'SFS 零件包导出失败。', 'error');
         emit({ type: 'solar-pack-result', id, ok: false, message: result.message || 'SFS 零件包导出失败。' });
         return;
       }
       packProgress(0.95, '正在保存文件…');
-      const name = packFileName(payload);
+      const name = packFileName(payload, result.info);
       saveFile(result.bytes, name);
       packProgress(null);
       const detail = sizeDetail(result.info, result.bytes?.byteLength);

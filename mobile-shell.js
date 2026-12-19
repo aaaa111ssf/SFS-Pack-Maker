@@ -41,7 +41,7 @@
       const base = clampWidth(widths[side] || defaultWidth());
       // 两个抽屉同时开时各自收窄，别把画布全占了
       const width = both ? Math.min(base, window.innerWidth * 0.44) : base;
-      document.body.style.setProperty('--sfs-' + side + '-w', Math.round(width) + 'px');
+      document.body.style.setProperty('--sfs-' + side + '-w', (Math.round(width * 100) / 100) + 'px');
     }
   }
 

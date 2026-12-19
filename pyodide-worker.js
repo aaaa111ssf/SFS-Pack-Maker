@@ -15,6 +15,7 @@ from export_assembly import build_pack
 
 data = json.loads(Path('/input.json').read_text(encoding='utf-8'))
 platforms = json.loads(platforms_json)
+portable_warnings = []
 
 # 尾焰 shader 是从 Android donor 复制的，其它平台要换成自己编译的版本，否则粉红
 _shader_cache = {}
@@ -76,7 +77,8 @@ def patch_portable_textures(bundle, platform):
             name = str(tree.get('m_Name') or '')
             try:
                 fmt = TextureFormat(int(tree.get('m_TextureFormat') or 0)).name
-            except Exception:
+            except Exception as error:
+                portable_warnings.append(f"{platform}:{name or getattr(obj, 'path_id', 'unknown')}: texture format unreadable ({error})")
                 continue
             # 安卓认 ETC/ASTC，苹果认 PVRTC/ASTC，其余平台只认未压缩或 BC
             if fmt.startswith('ETC') or fmt.startswith('EAC'):
@@ -85,18 +87,27 @@ def patch_portable_textures(bundle, platform):
                 bad = platform != 'ios'
             else:
                 bad = False
-            if not bad or not name:
+            if not bad:
+                continue
+            if not name:
+                portable_warnings.append(f"{platform}:{getattr(obj, 'path_id', 'unknown')}: compressed texture has no name")
                 continue
             path = Path('/vendor/native_assets') / (name + '.png')
             if not path.exists():
+                portable_warnings.append(f"{platform}:{name}: no PNG fallback")
                 continue
             if name not in cache:
-                img = Image.open(path).convert('RGBA')
-                # 浏览器里没有 ETC 解码器，直接用原生 PNG 覆盖成未压缩 RGBA32；
-                # Unity 纹理按行倒着存，转过去再取字节
-                cache[name] = (img.size, img.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
+                try:
+                    img = Image.open(path).convert('RGBA')
+                    # 浏览器里没有 ETC 解码器，直接用原生 PNG 覆盖成未压缩 RGBA32；
+                    # Unity 纹理按行倒着存，转过去再取字节
+                    cache[name] = (img.size, img.transpose(Image.Transpose.FLIP_TOP_BOTTOM).tobytes())
+                except Exception as error:
+                    portable_warnings.append(f"{platform}:{name}: cannot read PNG fallback ({error})")
+                    continue
             size, raw = cache[name]
             if (tree.get('m_Width'), tree.get('m_Height')) != size:
+                portable_warnings.append(f"{platform}:{name}: PNG size {size} does not match texture {(tree.get('m_Width'), tree.get('m_Height'))}")
                 continue
             tree['m_TextureFormat'] = 4      # 4 = RGBA32
             tree['m_MipCount'] = 1
@@ -151,7 +162,7 @@ payload = json.dumps({
 
 Path('/out.pack').write_bytes(payload)
 json.dumps({'before': bundle_before, 'bundle': bundle_before, 'file': len(payload),
-            'compressed': packed, 'platforms': platforms})
+            'compressed': packed, 'platforms': platforms, 'portableWarnings': portable_warnings})
 `;
 
 async function boot() {
