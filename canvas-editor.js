@@ -998,6 +998,43 @@ export function createViewport(canvas, renderer, editor) {
     }
   }
 
+  function drawCenterOfMass() {
+    const data = editor.centerOfMass?.();
+    if (!data) return;
+    ctx.save();
+    ctx.font = "12px " + font;
+    ctx.textBaseline = "bottom";
+    // 每个装配自己的重心（小点）
+    ctx.fillStyle = "#ffc857";
+    for (const item of data.components ?? []) {
+      if (item.mass <= 0) continue;
+      const p = toScreen(item.x, item.y);
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // 整体重心：十字靶标
+    const center = toScreen(data.x, data.y);
+    ctx.strokeStyle = "#ffc857";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, 8, 0, Math.PI * 2);
+    ctx.moveTo(center.x - 15, center.y); ctx.lineTo(center.x + 15, center.y);
+    ctx.moveTo(center.x, center.y - 15); ctx.lineTo(center.x, center.y + 15);
+    ctx.stroke();
+    ctx.fillStyle = "#ffc857";
+    ctx.beginPath();
+    ctx.arc(center.x, center.y, 2.5, 0, Math.PI * 2);
+    ctx.fill();
+    const label = "重心 " + data.mass.toFixed(2) + " t";
+    const width = ctx.measureText(label).width;
+    ctx.fillStyle = "#0e1b27cc";
+    ctx.fillRect(center.x + 11, center.y - 26, width + 10, 18);
+    ctx.fillStyle = "#ffc857";
+    ctx.fillText(label, center.x + 16, center.y - 12);
+    ctx.restore();
+  }
+
   function drawGimbalPoints(preview) {
     if (!preview) return;
     ctx.save();
@@ -1393,6 +1430,7 @@ export function createViewport(canvas, renderer, editor) {
     drawParachuteGuide();
     drawGimbalArtworkSelection(displayedScene, enginePreview);
     drawGimbalPoints(enginePreview);
+    drawCenterOfMass();
     if (editor.placementTool && editor.placementTool !== "hinge") return;
     if (editor.hingePlacement) {
       if (!space && gesture?.type !== "pan") drawHingePlacement();

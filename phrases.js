@@ -1,5 +1,9 @@
 // 中英短语库：DOM 自动翻译层使用（中文原文 -> 英文）
 window.SFS_PHRASES = {
+  "重心": "Center of mass",
+  "已显示重心位置": "Center of mass shown",
+  "已隐藏重心位置": "Center of mass hidden",
+  "显示重心位置（按质量加权，勾选后实时更新）": "Show the center of mass (mass-weighted, updates live)",
   "球直径": "Sphere diameter",
   "已调整球直径": "Sphere diameter updated",
   "数值越大越靠前，可填小数或负数；数值相同的按当前顺序排列。改“装配”那一行，整组零件一起上下挪；改下面每一行只动那个小零件。勾选“前景”的零件始终排在普通零件前面。": "Higher numbers sit in front; decimals and negatives are fine. Equal numbers keep the current order. Edit an Assembly row to move the whole group together; edit a row below to move just that part. Parts marked Foreground always stay in front of ordinary parts.",

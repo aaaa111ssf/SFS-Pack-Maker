@@ -557,6 +557,46 @@ export function partInstances(project, { fairingsBehind = false } = {}) {
   });
 }
 
+// 估算每个装配在游戏里的质量和重心：质量优先用填的 kg 换算成 t，否则按面积估
+export function centerOfMass(project) {
+  const instances = partInstances(project);
+  const components = project.components ?? [];
+  const assigned = new Set(components.flatMap(component => component.memberIds));
+  const groups = components.map(component => ({ id: component.id, name: component.name, members: new Set(component.memberIds) }));
+  const loose = new Set(project.parts.filter(part => !assigned.has(part.id)).map(part => part.id));
+  if (loose.size) groups.push({ id: null, name: "", members: loose });
+  const markers = [];
+  let totalMass = 0, sumX = 0, sumY = 0;
+  for (const group of groups) {
+    const members = instances.filter(part => group.members.has(part.id));
+    if (!members.length) continue;
+    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, area = 0;
+    for (const part of members) {
+      const radians = part.rotation * RAD_PER_DEGREE, cos = Math.cos(radians), sin = Math.sin(radians);
+      for (const vertex of partHull(part)) {
+        const x = part.x + vertex.x * cos - vertex.y * sin;
+        const y = part.y + vertex.x * sin + vertex.y * cos;
+        if (x < minX) minX = x;
+        if (x > maxX) maxX = x;
+        if (y < minY) minY = y;
+        if (y > maxY) maxY = y;
+      }
+      area += partArea(part);
+    }
+    if (!Number.isFinite(minX)) continue;
+    const override = project.parts.find(part => group.members.has(part.id) && Number.isFinite(part.mass) && part.mass > 0);
+    // 游戏里质量单位是吨，网页里填的是 kg
+    const mass = override ? override.mass / 1000 : Math.max(.15, area * .12);
+    const x = (minX + maxX) / 2, y = (minY + maxY) / 2;
+    markers.push({ id: group.id, x, y, mass });
+    totalMass += mass;
+    sumX += x * mass;
+    sumY += y * mass;
+  }
+  if (!markers.length || !(totalMass > 0)) return null;
+  return { x: sumX / totalMass, y: sumY / totalMass, mass: totalMass, components: markers };
+}
+
 function pruneGimbalArtwork(project) {
   const bound = (project.components ?? []).filter(component => component.gameModules?.engine?.gimbalPoints
     ?.some(point => GIMBAL_ARTWORK_FIELDS.some(key => point[key]?.length)));
