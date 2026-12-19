@@ -256,3 +256,22 @@ test('sphere size can be adjusted and decals scale with it', async () => {
   assert.equal(imported.parts[0].sphere, true);
   assert.throws(() => m.resizeSpherePart(sphere, 0.05));
 });
+
+test('center of mass is mass weighted across assemblies', async () => {
+  const m = await projectModule;
+  const a = m.createTank(catalog, { name: 'A', x: 0, y: 0 });
+  const b = m.createTank(catalog, { name: 'B', x: 10, y: 0 });
+  // 两个独立装配，各自算一个游戏零件
+  const project = { version: 2, name: 'p', parts: [a, b],
+    components: [m.createComponent('A', [a.id], 0, 0), m.createComponent('B', [b.id], 10, 0)] };
+  // 都没填质量时按面积估，两个一样的油箱重心在中间
+  const com = m.centerOfMass(project);
+  assert.ok(Math.abs(com.x - 5) < 0.2);
+  assert.ok(Math.abs(com.y - 2) < 0.01);
+  // B 填 150 kg（游戏里 0.15 t），A 按面积算 0.96 t，重心往 A 偏
+  b.mass = 150;
+  const weighted = m.centerOfMass(project);
+  const massA = Math.max(.15, m.partArea(a) * .12), massB = .15;
+  assert.ok(Math.abs(weighted.mass - (massA + massB)) < 1e-6);
+  assert.ok(Math.abs(weighted.x - (10 * massB) / (massA + massB)) < 0.2);
+});

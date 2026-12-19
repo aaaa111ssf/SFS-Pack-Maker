@@ -24,7 +24,7 @@ import { activationToLocal, activationToWorld, contourEdgeKey, DEFAULT_FLAME_STY
 import { bakeAnimation, DEFAULT_ANIMATION_DURATION, DEFAULT_HINGE_EXTRUSION, MAX_ANIMATION_TRACKS, mirrorHingeFrame, mirrorHingeTrack,
   filterSequenceSteps, newTrack, normalizeAnimation, poseOffset, resolveSequence, sampleAnimation, sequencePhases, sequenceSteps, sequenceTiming,
   trackSpriteRotation } from "./solar-model.js";
-import { animatedComponentOwners, applyPartLevels, baseLayerOrder, captureGroup, clamp, clonePartClipboard, componentSubtree, createAssemblyFolder, createComponent, createSphereTank,
+import { animatedComponentOwners, applyPartLevels, baseLayerOrder, captureGroup, centerOfMass, clamp, clonePartClipboard, componentSubtree, createAssemblyFolder, createComponent, createSphereTank,
   createId, createTank, dockingEdges, download, effectiveAnimation, hiddenComponentIds, importDecal, importProject, isFairingArtwork, isSpherePart,
   layeredParts, LIMIT, makeHistory, markedFairingIds,
   makePartClipboard,
@@ -391,7 +391,7 @@ async function boot() {
   const history = await makeHistory(catalog, message);
   const listRows = new WeakMap();
   const doc = () => history.project;
-  const options = { tool: "select", grid: true, snap: true, collisions: false, interiorPreview: false, partsOpacity: 1, step: Number($("grid-step").value),
+  const options = { tool: "select", grid: true, snap: true, collisions: false, interiorPreview: false, showCenterOfMass: true, partsOpacity: 1, step: Number($("grid-step").value),
     symmetryGuide: Boolean(doc().symmetry || doc().parts.some((part) => part.mirror) || doc().groups?.some((group) => group.mirror)) };
   let activeId = doc().parts[0]?.id;
   let selection = initialSelection(), multiIds = [], multiAssemblyIds = [];
@@ -3282,6 +3282,7 @@ async function boot() {
     $("snap-toggle").setAttribute("aria-pressed", String(options.snap));
     $("collision-toggle").setAttribute("aria-pressed", String(options.collisions));
     $("interior-preview-toggle").setAttribute("aria-pressed", String(options.interiorPreview));
+    $("com-toggle")?.setAttribute("aria-pressed", String(options.showCenterOfMass));
     status("grid", (options.snap ? "吸附 " : "网格 ") + options.step + " m");
     status("selection", station ? "截面 " + (index + 1) : decal ? names[item.type]
       : part || group || component ? item.name : multiAssemblyIds.length ? "已选 " + multiAssemblyIds.length + " 个装配零件"
@@ -3531,6 +3532,7 @@ async function boot() {
     get hingePlacement() { return hingePlacement; }, placeHinge, cancelHingePlacement,
     get activationPlacement() { return activationPlacement; }, placeActivation, cancelActivation, activeZones,
     activationArtwork: () => activationView?.artwork,
+    centerOfMass: () => options.showCenterOfMass ? centerOfMass(doc()) : null,
     activationDraftZones,
     get edgePlacement() { return edgePlacement; }, cancelEdgePlacement, edgeTargetPart, selectEdgePart, placeContourEdge,
     activeDockingFaces,
@@ -3662,6 +3664,11 @@ async function boot() {
   $("grid-toggle").onclick = () => { options.grid = !options.grid; refresh(); };
   $("snap-toggle").onclick = () => { options.snap = !options.snap; refresh(); };
   $("collision-toggle").onclick = () => { options.collisions = !options.collisions; refresh(); };
+  $("com-toggle").onclick = () => {
+    options.showCenterOfMass = !options.showCenterOfMass;
+    message(options.showCenterOfMass ? "已显示重心位置" : "已隐藏重心位置");
+    refresh();
+  };
   $("interior-preview-toggle").onclick = () => {
     viewport.cancel();
     options.interiorPreview = !options.interiorPreview;
