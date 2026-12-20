@@ -275,3 +275,31 @@ test('center of mass is mass weighted across assemblies', async () => {
   assert.ok(Math.abs(weighted.mass - (massA + massB)) < 1e-6);
   assert.ok(Math.abs(weighted.x - (10 * massB) / (massA + massB)) < 0.2);
 });
+
+test('manual center of mass overrides auto and follows component frame', async () => {
+  const m = await projectModule;
+  const a = m.createTank(catalog, { name: 'A', x: 0, y: 0 });
+  const component = m.createComponent('A', [a.id], 0, 0);
+  const project = { version: 2, name: 'p', parts: [a], components: [component] };
+  const auto = m.componentCenterOfMass(project, component);
+  assert.equal(auto.custom, false);
+  assert.deepEqual(auto.position, auto.auto);
+  // 手动填局部坐标 (1, -2)，装配没旋转时世界坐标就是 (1, -2)
+  component.centerOfMass = { x: 1, y: -2 };
+  const manual = m.componentCenterOfMass(project, component);
+  assert.equal(manual.custom, true);
+  assert.ok(Math.abs(manual.position.x - 1) < 1e-9 && Math.abs(manual.position.y + 2) < 1e-9);
+  // 装配旋转 90 度并平移后，手动重心跟着转过去
+  component.rotation = 90;
+  component.x = 5;
+  component.y = 1;
+  const moved = m.centerOfMass(project);
+  assert.ok(Math.abs(moved.x - 7) < 1e-9 && Math.abs(moved.y - 2) < 1e-9);
+  // 导出再导入后手动重心还在
+  const imported = m.importProject(JSON.parse(JSON.stringify(project)), catalog);
+  assert.deepEqual(imported.components[0].centerOfMass, { x: 1, y: -2 });
+  // 坏坐标直接报错
+  const bad = JSON.parse(JSON.stringify(project));
+  bad.components[0].centerOfMass = { x: 'abc', y: 0 };
+  assert.throws(() => m.importProject(bad, catalog));
+});

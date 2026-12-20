@@ -452,6 +452,34 @@
             </div>
           </div>
         </section>
+        <section data-dock-panel id="com-panel" class="inspector-section com-panel" aria-labelledby="com-heading" hidden>
+          <div class="panel-heading dock-heading">
+            <h2 id="com-heading"><button class="dock-toggle" type="button" aria-expanded="true" aria-controls="com-panel-body"><svg class="dock-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg><svg aria-hidden="true"><use href="#i-station"></use></svg><span>重心</span></button></h2>
+            <span id="com-owner" class="attachment-owner"></span>
+          </div>
+          <div id="com-panel-body" class="dock-content">
+            <div class="property-fields com-fields">
+              <div class="com-summary">
+                <div class="com-summary-row"><span class="com-summary-label">整机总质量</span><output id="com-total-mass" class="com-summary-value">0 t</output></div>
+                <div class="com-summary-row"><span class="com-summary-label">整机重心 (m)</span><output id="com-total-pos" class="com-summary-value">—</output></div>
+              </div>
+              <div class="com-mode" role="group" aria-label="重心模式">
+                <button id="com-mode-auto" class="command toggle-button" type="button" aria-pressed="true">自动</button>
+                <button id="com-mode-manual" class="command toggle-button" type="button" aria-pressed="false">手动</button>
+              </div>
+              <div class="com-auto-row">
+                <span>按外形自动计算</span>
+                <output id="com-auto-readout" class="com-auto-value">—</output>
+              </div>
+              <div class="two-fields">
+                <label class="field"><span>重心 X</span><span class="number-field"><input id="com-x" type="number" step="any" disabled><span>m</span></span></label>
+                <label class="field"><span>重心 Y</span><span class="number-field"><input id="com-y" type="number" step="any" disabled><span>m</span></span></label>
+              </div>
+              <button id="com-show-toggle" class="command toggle-button" type="button" aria-pressed="true"><svg aria-hidden="true"><use href="#i-station"></use></svg><span>在画布显示重心</span></button>
+              <p class="com-hint">自动按零件外形包围盒中心计算，改图形或质量会跟着变。手动可以直接填重心坐标，导出时写进游戏零件的重心位置，重心放低能让发动机偏转更稳。</p>
+            </div>
+          </div>
+        </section>
         <section data-dock-panel data-dock-transient aria-labelledby="brush-options-heading" id="brush-options" class="inspector-section" hidden>
           <div class="panel-heading dock-heading"><h2 id="brush-options-heading"><button class="dock-toggle" type="button" aria-expanded="true" aria-controls="brush-options-body"><svg class="dock-chevron" aria-hidden="true"><use href="#i-chevron"></use></svg><svg aria-hidden="true"><use href="#i-brush"></use></svg><span>画笔</span></button></h2></div>
           <div id="brush-options-body" class="dock-content">

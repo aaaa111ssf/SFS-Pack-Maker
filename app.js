@@ -24,7 +24,7 @@ import { activationToLocal, activationToWorld, contourEdgeKey, DEFAULT_FLAME_STY
 import { bakeAnimation, DEFAULT_ANIMATION_DURATION, DEFAULT_HINGE_EXTRUSION, MAX_ANIMATION_TRACKS, mirrorHingeFrame, mirrorHingeTrack,
   filterSequenceSteps, newTrack, normalizeAnimation, poseOffset, resolveSequence, sampleAnimation, sequencePhases, sequenceSteps, sequenceTiming,
   trackSpriteRotation } from "./solar-model.js";
-import { animatedComponentOwners, applyPartLevels, baseLayerOrder, captureGroup, centerOfMass, clamp, clonePartClipboard, componentSubtree, createAssemblyFolder, createComponent, createSphereTank,
+import { animatedComponentOwners, applyPartLevels, baseLayerOrder, captureGroup, centerOfMass, clamp, clonePartClipboard, componentCenterOfMass, componentSubtree, createAssemblyFolder, createComponent, createSphereTank,
   createId, createTank, dockingEdges, download, effectiveAnimation, hiddenComponentIds, importDecal, importProject, isFairingArtwork, isSpherePart,
   layeredParts, LIMIT, makeHistory, markedFairingIds,
   makePartClipboard,
@@ -3146,6 +3146,41 @@ async function boot() {
     }) };
   }
 
+  // 右侧「重心」面板：整机读数 + 当前装配的自动/手动重心
+  function refreshCenterOfMass(component = editingComponent()) {
+    const panel = $("com-panel");
+    if (!panel) return;
+    panel.hidden = !component;
+    if (!component) return;
+    const owner = $("com-owner");
+    owner.textContent = component.name ?? "";
+    owner.title = owner.textContent;
+    const project = doc();
+    const total = centerOfMass(project);
+    $("com-total-mass").textContent = total ? total.mass.toFixed(2) + " t" : "0 t";
+    $("com-total-pos").textContent = total ? "X " + total.x.toFixed(2) + " · Y " + total.y.toFixed(2) : "—";
+    const info = componentCenterOfMass(project, component);
+    const manual = Boolean(component.centerOfMass);
+    $("com-mode-auto").setAttribute("aria-pressed", String(!manual));
+    $("com-mode-manual").setAttribute("aria-pressed", String(manual));
+    $("com-auto-readout").textContent = info
+      ? "X " + info.auto.x.toFixed(2) + " · Y " + info.auto.y.toFixed(2) + " m · " + info.mass.toFixed(2) + " t"
+      : "—";
+    const x = $("com-x"), y = $("com-y");
+    x.disabled = y.disabled = !manual || !info;
+    if (document.activeElement !== x) x.value = info ? String(tidy(info.position.x)) : "";
+    if (document.activeElement !== y) y.value = info ? String(tidy(info.position.y)) : "";
+    $("com-show-toggle").setAttribute("aria-pressed", String(options.showCenterOfMass));
+  }
+
+  function applyManualCenterOfMass() {
+    const component = editingComponent();
+    if (!component?.centerOfMass) return;
+    const x = Number($("com-x").value), y = Number($("com-y").value);
+    if (!Number.isFinite(x) || !Number.isFinite(y)) { refreshCenterOfMass(component); return; }
+    change(() => { component.centerOfMass = toComponentLocal(component, { x: tidy(x), y: tidy(y) }); }, "已调整重心位置");
+  }
+
   function refresh() {
     $("mod-pack-export").disabled = !doc().parts.length || exportingGamePack;
     if (multiAssemblyIds.length) {
@@ -3213,6 +3248,7 @@ async function boot() {
     const panelComponent = component ?? componentForPart(activeId);
     attachmentPanel.render({ component: panelComponent, ...attachmentOverlay(panelComponent),
       stage: snapPlacement ? "snap" : edgePlacement?.tool === "attachment-edge" ? edgePlacement.stage : undefined });
+    refreshCenterOfMass(panelComponent);
     const family = !panelComponent ? [] : panelComponent.gameModules?.solar ? solarComponentFamily(doc(), panelComponent) : [panelComponent];
     const modules = Object.entries(panelComponent?.gameModules ?? {}).map(([kind, module]) => ({ kind, ...module }));
     const solarTrackCount = panelComponent?.gameModules?.solar ? scopedAnimation(doc(), family)?.tracks.length ?? 0 : 0;
@@ -3669,6 +3705,22 @@ async function boot() {
     message(options.showCenterOfMass ? "已显示重心位置" : "已隐藏重心位置");
     refresh();
   };
+  $("com-show-toggle").onclick = () => $("com-toggle").click();
+  $("com-mode-auto").onclick = () => {
+    const component = editingComponent();
+    if (!component?.centerOfMass) return;
+    change(() => { delete component.centerOfMass; }, "已恢复自动重心");
+  };
+  $("com-mode-manual").onclick = () => {
+    const component = editingComponent();
+    if (!component || component.centerOfMass) return;
+    const info = componentCenterOfMass(doc(), component);
+    if (!info) return message("请先为这个装配零件添加油箱");
+    // 切手动时先用自动算出来的位置打底，避免重心突然跳走
+    change(() => { component.centerOfMass = toComponentLocal(component, info.auto); }, "已切换为手动重心");
+  };
+  $("com-x").onchange = applyManualCenterOfMass;
+  $("com-y").onchange = applyManualCenterOfMass;
   $("interior-preview-toggle").onclick = () => {
     viewport.cancel();
     options.interiorPreview = !options.interiorPreview;

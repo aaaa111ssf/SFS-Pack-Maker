@@ -1,5 +1,18 @@
 // 中英短语库：DOM 自动翻译层使用（中文原文 -> 英文）
 window.SFS_PHRASES = {
+  "整机重心 (m)": "Total center of mass (m)",
+  "整机总质量": "Total mass",
+  "整机重心": "Total center of mass",
+  "重心模式": "Center of mass mode",
+  "手动": "Manual",
+  "按外形自动计算": "Auto from outline",
+  "重心 X": "CoM X",
+  "重心 Y": "CoM Y",
+  "在画布显示重心": "Show center of mass on canvas",
+  "自动按零件外形包围盒中心计算，改图形或质量会跟着变。手动可以直接填重心坐标，导出时写进游戏零件的重心位置，重心放低能让发动机偏转更稳。": "Auto uses the center of the part's bounding box and follows outline or mass changes. Manual lets you type the center of mass coordinates, which are written into the exported part; a lower center of mass makes engine gimballing steadier.",
+  "已切换为手动重心": "Switched to manual center of mass",
+  "已恢复自动重心": "Restored automatic center of mass",
+  "已调整重心位置": "Center of mass updated",
   "重心": "Center of mass",
   "已显示重心位置": "Center of mass shown",
   "已隐藏重心位置": "Center of mass hidden",

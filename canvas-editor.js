@@ -1004,14 +1004,19 @@ export function createViewport(canvas, renderer, editor) {
     ctx.save();
     ctx.font = "12px " + font;
     ctx.textBaseline = "bottom";
-    // 每个装配自己的重心（小点）
-    ctx.fillStyle = "#ffc857";
+    // 每个装配自己的重心（小点）：自动是黄色，手动是橙色带圈
     for (const item of data.components ?? []) {
       if (item.mass <= 0) continue;
       const p = toScreen(item.x, item.y);
       ctx.beginPath();
-      ctx.arc(p.x, p.y, 3.5, 0, Math.PI * 2);
+      ctx.arc(p.x, p.y, item.custom ? 4.5 : 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = item.custom ? "#ff9f43" : "#ffc857";
       ctx.fill();
+      if (item.custom) {
+        ctx.strokeStyle = "#ffe0b8";
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+      }
     }
     // 整体重心：十字靶标
     const center = toScreen(data.x, data.y);
