@@ -387,6 +387,7 @@ export function createPackExport(ctx) {
     }
     const body = { id: component.id, name: project.name, description: componentDescription(component, project),
       ...partMassDensity(component, project), ...(component.cost > 0 ? { cost: component.cost } : {}),
+      ...(component.centerOfMass ? { centerOfMass: toComponentWorld(component, component.centerOfMass) } : {}),
       ...(noCollisionMember(project, component) ? { noCollision: true } : {}),
       ...art, systems, activation,
         ...(art.foregroundArtwork && (foregroundSort !== undefined || gantry)

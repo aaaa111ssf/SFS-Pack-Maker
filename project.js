@@ -557,41 +557,51 @@ export function partInstances(project, { fairingsBehind = false } = {}) {
   });
 }
 
+// 单个装配的质量和重心：auto 是按外形算的，position 是最终用的（手动模式用填的坐标）
+export function componentCenterOfMass(project, component) {
+  const members = new Set(component?.memberIds ?? []);
+  if (!members.size) return null;
+  const instances = partInstances(project).filter(part => members.has(part.id));
+  if (!instances.length) return null;
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, area = 0;
+  for (const part of instances) {
+    const radians = part.rotation * RAD_PER_DEGREE, cos = Math.cos(radians), sin = Math.sin(radians);
+    for (const vertex of partHull(part)) {
+      const x = part.x + vertex.x * cos - vertex.y * sin;
+      const y = part.y + vertex.x * sin + vertex.y * cos;
+      if (x < minX) minX = x;
+      if (x > maxX) maxX = x;
+      if (y < minY) minY = y;
+      if (y > maxY) maxY = y;
+    }
+    area += partArea(part);
+  }
+  if (!Number.isFinite(minX)) return null;
+  const override = project.parts.find(part => members.has(part.id) && Number.isFinite(part.mass) && part.mass > 0);
+  // 游戏里质量单位是吨，网页里填的是 kg
+  const mass = override ? override.mass / 1000 : Math.max(.15, area * .12);
+  const auto = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  const custom = component?.centerOfMass ? toComponentWorld(component, component.centerOfMass) : null;
+  return { mass, auto, position: custom ?? auto, custom: Boolean(custom) };
+}
+
 // 估算每个装配在游戏里的质量和重心：质量优先用填的 kg 换算成 t，否则按面积估
 export function centerOfMass(project) {
-  const instances = partInstances(project);
   const components = project.components ?? [];
   const assigned = new Set(components.flatMap(component => component.memberIds));
-  const groups = components.map(component => ({ id: component.id, name: component.name, members: new Set(component.memberIds) }));
+  const groups = components.map(component => ({ id: component.id, name: component.name, component }));
   const loose = new Set(project.parts.filter(part => !assigned.has(part.id)).map(part => part.id));
-  if (loose.size) groups.push({ id: null, name: "", members: loose });
+  if (loose.size) groups.push({ id: null, name: "", component: { memberIds: [...loose] } });
   const markers = [];
   let totalMass = 0, sumX = 0, sumY = 0;
   for (const group of groups) {
-    const members = instances.filter(part => group.members.has(part.id));
-    if (!members.length) continue;
-    let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity, area = 0;
-    for (const part of members) {
-      const radians = part.rotation * RAD_PER_DEGREE, cos = Math.cos(radians), sin = Math.sin(radians);
-      for (const vertex of partHull(part)) {
-        const x = part.x + vertex.x * cos - vertex.y * sin;
-        const y = part.y + vertex.x * sin + vertex.y * cos;
-        if (x < minX) minX = x;
-        if (x > maxX) maxX = x;
-        if (y < minY) minY = y;
-        if (y > maxY) maxY = y;
-      }
-      area += partArea(part);
-    }
-    if (!Number.isFinite(minX)) continue;
-    const override = project.parts.find(part => group.members.has(part.id) && Number.isFinite(part.mass) && part.mass > 0);
-    // 游戏里质量单位是吨，网页里填的是 kg
-    const mass = override ? override.mass / 1000 : Math.max(.15, area * .12);
-    const x = (minX + maxX) / 2, y = (minY + maxY) / 2;
-    markers.push({ id: group.id, x, y, mass });
-    totalMass += mass;
-    sumX += x * mass;
-    sumY += y * mass;
+    const info = componentCenterOfMass(project, group.component);
+    if (!info) continue;
+    markers.push({ id: group.id, x: info.position.x, y: info.position.y, auto: info.auto,
+      custom: info.custom, mass: info.mass });
+    totalMass += info.mass;
+    sumX += info.position.x * info.mass;
+    sumY += info.position.y * info.mass;
   }
   if (!markers.length || !(totalMass > 0)) return null;
   return { x: sumX / totalMass, y: sumY / totalMass, mass: totalMass, components: markers };
@@ -1571,6 +1581,13 @@ function normalizeComponents(raw, project, source, getId) {
     }
     if (typeof component.description === "string" && component.description.trim()) {
       entry.description = component.description.trim().slice(0, 200);
+    }
+    if (component.centerOfMass !== undefined) {
+      const com = component.centerOfMass;
+      if (!com || typeof com !== "object" || !Number.isFinite(com.x) || !Number.isFinite(com.y)) {
+        throw new Error("装配重心坐标无效");
+      }
+      entry.centerOfMass = { x: tidy(clamp(com.x, -LIMIT, LIMIT)), y: tidy(clamp(com.y, -LIMIT, LIMIT)) };
     }
     if (component.packGeometry !== undefined) entry.packGeometry = normalizePackGeometry(component.packGeometry);
     if (component.symmetry !== undefined) entry.symmetry = normalizeComponentSymmetry(component.symmetry);
