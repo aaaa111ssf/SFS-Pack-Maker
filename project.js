@@ -129,7 +129,7 @@ export function resizeSpherePart(part, diameter) {
 
 export function newProject(catalog) {
   const tank = createTank(catalog);
-  return { version: 2, projectId: createId(), name: tank.name, parts: [tank] };
+  return { version: 2, projectId: createId(), name: tank.name, massUnit: "t", parts: [tank] };
 }
 
 export function createComponent(name, memberIds = [], x = 0, y = 0) {
@@ -578,14 +578,14 @@ export function componentCenterOfMass(project, component) {
   }
   if (!Number.isFinite(minX)) return null;
   const override = project.parts.find(part => members.has(part.id) && Number.isFinite(part.mass) && part.mass > 0);
-  // 游戏里质量单位是吨，网页里填的是 kg
-  const mass = override ? override.mass / 1000 : Math.max(.15, area * .12);
+  // 质量统一用吨（t），和游戏里的 Part.mass 一致
+  const mass = override ? override.mass : Math.max(.15, area * .12);
   const auto = { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
   const custom = component?.centerOfMass ? toComponentWorld(component, component.centerOfMass) : null;
   return { mass, auto, position: custom ?? auto, custom: Boolean(custom) };
 }
 
-// 估算每个装配在游戏里的质量和重心：质量优先用填的 kg 换算成 t，否则按面积估
+// 估算每个装配在游戏里的质量和重心：质量优先用填的吨数，否则按面积估
 export function centerOfMass(project) {
   const components = project.components ?? [];
   const assigned = new Set(components.flatMap(component => component.memberIds));
@@ -785,7 +785,7 @@ export function makePartClipboard(project, ids) {
       return copy;
     });
   return structuredClone({
-    version: 2, name: "剪贴板", parts,
+    version: 2, name: "剪贴板", massUnit: "t", parts,
     ...(groups.length ? { groups } : {}),
     ...(customLayerOrder ? { customLayerOrder: true } : {}),
     ...(project.decalsOnTop === false ? { decalsOnTop: false } : {}),
@@ -1526,7 +1526,7 @@ function normalizePackGeometry(raw) {
         height: number(box?.height, .05, LIMIT) })),
     };
   }
-  for (const [field, min, max] of [["bodySort", -16, 16], ["fairingExteriorSort", 0, 128], ["foregroundSort", 0, 128]]) {
+  for (const [field, min, max] of [["bodySort", -128, 128], ["fairingExteriorSort", 0, 128], ["foregroundSort", 0, 128]]) {
     if (raw[field] === undefined) continue;
     if (!Number.isInteger(raw[field])) throw new Error("Pack 显示图层无效");
     result[field] = number(raw[field], min, max);
@@ -1785,11 +1785,15 @@ export function importProject(raw, catalog) {
     ids.add(id);
     return id;
   };
-  const parts = source.map((part) => normalizePart(part, catalog, getId));
+  // 旧工程里质量填的是 kg，新工程统一改成吨（t），读旧数据时顺手换算
+  const legacyKg = raw?.version === 2 && raw.massUnit !== "t";
+  const legacyPart = (part) => legacyKg && Number.isFinite(part?.mass) && part.mass > 0
+    ? { ...part, mass: tidy(part.mass / 1000) } : part;
+  const parts = source.map((part) => normalizePart(legacyPart(part), catalog, getId));
   const name = label(raw.name, raw.version === 1 ? "未命名零件" : "未命名项目");
   const projectId = typeof raw.projectId === "string" && /^[a-zA-Z0-9_-]{1,128}$/.test(raw.projectId)
     ? raw.projectId : createId();
-  const project = { version: 2, projectId, name, parts };
+  const project = { version: 2, projectId, name, massUnit: "t", parts };
   if (raw.version === 2 && raw.customLayerOrder === true) project.customLayerOrder = true;
   if (raw.version === 2 && raw.decalsOnTop === false) project.decalsOnTop = false;
   if (raw.version === 2 && raw.reference !== undefined) project.reference = normalizeReference(raw.reference);
@@ -1906,7 +1910,7 @@ export async function makeHistory(catalog, notify) {
     try {
       const previous = JSON.parse(raw);
       const restored = importProject(previous, catalog);
-      return { project: restored, migrated: previous.version === 1 || previous.projectId !== restored.projectId };
+      return { project: restored, migrated: previous.version === 1 || previous.massUnit !== "t" || previous.projectId !== restored.projectId };
     } catch {
       return null;
     }

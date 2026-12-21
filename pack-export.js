@@ -366,7 +366,12 @@ export function createPackExport(ctx) {
         Object.keys(modules).length > 1)) {
       throw new Error("点击抛离需要独立的整流罩装配，请把罩内零件和其他游戏功能放在各自的装配中");
     }
-    const bodySort = modules.separator && project.parts.every(part => part.front === true) ? 2 : undefined;
+    // 层级：装配里最高的零件层级决定整个零件在游戏里的绘制顺序，数值越大越靠前
+    const memberLayers = project.parts.map(part => (Number.isFinite(part.layer) ? part.layer : null))
+      .filter(value => value !== null);
+    const layerSort = memberLayers.length ? Math.max(0, Math.min(120, Math.round(Math.max(...memberLayers) - 1))) : undefined;
+    const bodySort = modules.separator && project.parts.every(part => part.front === true) ? 2
+      : geometry.bodySort ?? layerSort;
     const worldPolygon = points => points.map(point => toComponentWorld(component, point));
     let contact;
     if (recoveryContact) {

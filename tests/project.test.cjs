@@ -268,12 +268,29 @@ test('center of mass is mass weighted across assemblies', async () => {
   const com = m.centerOfMass(project);
   assert.ok(Math.abs(com.x - 5) < 0.2);
   assert.ok(Math.abs(com.y - 2) < 0.01);
-  // B 填 150 kg（游戏里 0.15 t），A 按面积算 0.96 t，重心往 A 偏
-  b.mass = 150;
+  // B 填 0.15 t，A 按面积算 0.96 t，重心往 A 偏
+  b.mass = 0.15;
   const weighted = m.centerOfMass(project);
   const massA = Math.max(.15, m.partArea(a) * .12), massB = .15;
   assert.ok(Math.abs(weighted.mass - (massA + massB)) < 1e-6);
   assert.ok(Math.abs(weighted.x - (10 * massB) / (massA + massB)) < 0.2);
+});
+
+test('mass is stored in tons and legacy kg projects are converted on import', async () => {
+  const m = await projectModule;
+  const a = m.createTank(catalog, { name: 'A' });
+  a.mass = 0.15;
+  assert.equal(a.mass, 0.15);
+  const current = { version: 2, name: 'p', massUnit: 't', parts: [a] };
+  assert.equal(m.importProject(JSON.parse(JSON.stringify(current)), catalog).parts[0].mass, 0.15);
+  // 旧工程没有 massUnit，里面的 150 是 kg，导入后要变成 0.15 t
+  const legacy = { version: 2, name: 'old', parts: [{ ...a, mass: 150 }] };
+  const migrated = m.importProject(JSON.parse(JSON.stringify(legacy)), catalog);
+  assert.equal(migrated.parts[0].mass, 0.15);
+  assert.equal(migrated.massUnit, 't');
+  // 新工程里质量直接按吨写，不会被再除一次
+  const heavy = { version: 2, name: 't', massUnit: 't', parts: [{ ...a, mass: 12.5 }] };
+  assert.equal(m.importProject(JSON.parse(JSON.stringify(heavy)), catalog).parts[0].mass, 12.5);
 });
 
 test('manual center of mass overrides auto and follows component frame', async () => {

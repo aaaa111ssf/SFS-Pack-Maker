@@ -4017,7 +4017,7 @@ async function boot() {
       const tank = activePart(), value = e.target.valueAsNumber;
       if (!tank) return;
       change(() => {
-        if (Number.isFinite(value) && value > 0) tank[key] = value;
+        if (Number.isFinite(value) && value > 0) tank[key] = tidy(value);
         else delete tank[key];
       });
     };

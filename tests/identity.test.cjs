@@ -68,5 +68,6 @@ test('vendor exporter derives resource IDs from projectId and preserves legacy n
 });
 
 test('identity patch changes no other vendor archive entries', () => {
-  assert.deepEqual(runExporter().changed, ['export_assembly.py']);
+  // 当前允许改动的导出器文件：身份、供油、隔热罩与深度补丁
+  assert.deepEqual(runExporter().changed, ['engine_module.py', 'export_assembly.py', 'sfs_bundle.py']);
 });
