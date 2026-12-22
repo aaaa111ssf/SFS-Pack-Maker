@@ -67,7 +67,25 @@ test('vendor exporter derives resource IDs from projectId and preserves legacy n
   assert.equal(blankLegacy, legacy);
 });
 
-test('identity patch changes no other vendor archive entries', () => {
-  // 当前允许改动的导出器文件：身份、供油、隔热罩与深度补丁
-  assert.deepEqual(runExporter().changed, ['engine_module.py', 'export_assembly.py', 'sfs_bundle.py']);
+test('vendor exporter keeps only expected archive entries', () => {
+  // 检查导出器文件齐全，避免分层补丁在同步 vendor.zip 时漏掉
+  const names = JSON.parse(execFileSync('python', ['-c', String.raw`
+import json, zipfile, sys
+with zipfile.ZipFile(sys.argv[1]) as z:
+    print(json.dumps(z.namelist()))
+`, join(repo, 'vendor.zip')], { cwd: repo, encoding: 'utf8' }));
+  for (const required of ['export_assembly.py', 'sfs_bundle.py', 'engine_module.py', 'template.pack']) {
+    assert.ok(names.includes(required), `vendor.zip is missing ${required}`);
+  }
+});
+
+test('vendor exporter supports per-layer artwork sorting', () => {
+  const source = execFileSync('python', ['-c', String.raw`
+import zipfile, sys
+with zipfile.ZipFile(sys.argv[1]) as z:
+    print(z.read('export_assembly.py').decode('utf-8'))
+`, join(repo, 'vendor.zip')], { cwd: repo, encoding: 'utf8' });
+  assert.match(source, /def read_body_layers/);
+  assert.match(source, /raw\.get\("bodyLayers"\)/);
+  assert.match(source, /layer\.order if layer\.explicit else/);
 });

@@ -12,7 +12,7 @@ export function createPackExport(ctx) {
     $, message } = ctx;
 
   async function renderSolarAssets(project, density = 64, includeBody = true, includeHinges = false,
-    gimbalPoints, separateFairing = false, foregroundPartIds, { fitDensity = false } = {}) {
+    gimbalPoints, separateFairing = false, foregroundPartIds, { fitDensity = false, splitBodyLayers = false } = {}) {
     const motions = project.animation?.tracks ?? [];
     const components = project.components ?? [];
     const byId = new Map(components.map(component => [component.id, component]));
@@ -97,8 +97,22 @@ export function createPackExport(ctx) {
 
     const artworkOwners = gimbalArtworkOwners(gimbalPoints);
     const gimbalLayers = [];
+    const bodyLayerPlans = [];
     let staticArt = null;
-    if (includeBody && artworkOwners.size) {
+    if (includeBody && !artworkOwners.size && splitBodyLayers &&
+        body.parts.some(part => Number.isFinite(part.layer))) {
+      // 按层级把静态零件拆成多张贴图，每张单独排序，跨装配也能按层级遮挡
+      const groups = new Map();
+      for (const part of body.parts) {
+        const level = Number.isFinite(part.layer) ? Math.max(-128, Math.min(128, Math.round(part.layer))) : 1;
+        if (!groups.has(level)) groups.set(level, []);
+        groups.get(level).push(part);
+      }
+      for (const [level, parts] of groups) {
+        const plan = planArtwork({ ...body, parts });
+        if (plan) bodyLayerPlans.push({ plan, layer: level });
+      }
+    } else if (includeBody && artworkOwners.size) {
       const ordered = partInstances(body);
       const included = new Set(ordered.map(gimbalInstanceKey));
       if ([...artworkOwners.keys()].some(key => !included.has(key))) {
@@ -153,6 +167,7 @@ export function createPackExport(ctx) {
     return {
       pixelsPerMeter: density,
       body: rendered.get(staticArt) ?? null,
+      bodyLayers: bodyLayerPlans.map(complete),
       tracks: tracks.map(complete),
       gimbalLayers: gimbalLayers.map(complete),
       ...(fairingArtwork ? { fairingArtwork: {
@@ -163,10 +178,18 @@ export function createPackExport(ctx) {
     };
   }
 
+  // 分层后没有整图，用各层包围盒的中心当零件原点，保证游戏里位置不变
+  function combinedBoundsCenter(layers) {
+    const bounds = layers.map(layer => layer.bounds);
+    const minX = Math.min(...bounds.map(b => b.minX)), maxX = Math.max(...bounds.map(b => b.maxX));
+    const minY = Math.min(...bounds.map(b => b.minY)), maxY = Math.max(...bounds.map(b => b.maxY));
+    return { x: (minX + maxX) / 2, y: (minY + maxY) / 2 };
+  }
+
   async function packArtwork(project, animation, pixelsPerMeter, includeBody, gimbalPoints, separateFairing = false,
-    foregroundPartIds, motionControls = []) {
+    foregroundPartIds, motionControls = [], splitBodyLayers = false) {
     const art = await renderSolarAssets(project, pixelsPerMeter, includeBody, true, gimbalPoints, separateFairing,
-      foregroundPartIds, { fitDensity: true });
+      foregroundPartIds, { fitDensity: true, splitBodyLayers });
     const record = ({ canvas, bounds }) => ({ image: canvas.toDataURL("image/png"), bounds });
     const poses = animation && bakeAnimation(animation);
     const authoredTracks = new Map(animation?.tracks.map(track => [track.componentId, track]));
@@ -176,6 +199,8 @@ export function createPackExport(ctx) {
     return {
       pixelsPerMeter: art.pixelsPerMeter,
       body: art.body && record(art.body),
+      ...(art.bodyLayers?.length ? { bodyLayers: art.bodyLayers.map(layer => ({ ...record(layer), layer: layer.layer })) } : {}),
+      ...(art.bodyLayers?.length ? { origin: combinedBoundsCenter(art.bodyLayers) } : {}),
       ...(art.foregroundArt ? { foregroundArtwork: record(art.foregroundArt) } : {}),
       ...(art.fairingArtwork ? { fairingArtwork: {
         exterior: record(art.fairingArtwork.exterior), interior: record(art.fairingArtwork.interior),
@@ -361,15 +386,16 @@ export function createPackExport(ctx) {
     const foregroundParts = foregroundSort === undefined ? gantry?.memberIds
       : foregroundPartIds ?? project.parts.map(part => part.id);
     const art = await packArtwork(project, animation, pixelsPerMeter, true, modules.engine?.gimbalPoints, true,
-      foregroundParts, motionControls);
+      foregroundParts, motionControls, true);
     if (systems.fairing && (!art.fairingArtwork || art.body || art.foregroundArtwork || art.tracks.length ||
         Object.keys(modules).length > 1)) {
       throw new Error("点击抛离需要独立的整流罩装配，请把罩内零件和其他游戏功能放在各自的装配中");
     }
-    // 层级：装配里最高的零件层级决定整个零件在游戏里的绘制顺序，数值越大越靠前
+    // 分层贴图按每个小零件层级单独排序；没分层的装配仍用最高层级作为整体顺序
     const memberLayers = project.parts.map(part => (Number.isFinite(part.layer) ? part.layer : null))
       .filter(value => value !== null);
-    const layerSort = memberLayers.length ? Math.max(0, Math.min(120, Math.round(Math.max(...memberLayers) - 1))) : undefined;
+    const layerSort = !art.bodyLayers?.length && memberLayers.length
+      ? Math.max(0, Math.min(120, Math.round(Math.max(...memberLayers) - 1))) : undefined;
     const bodySort = modules.separator && project.parts.every(part => part.front === true) ? 2
       : geometry.bodySort ?? layerSort;
     const worldPolygon = points => points.map(point => toComponentWorld(component, point));
