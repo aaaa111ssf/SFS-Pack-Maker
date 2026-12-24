@@ -167,3 +167,10 @@ test('pack status reports textures that could not be converted for a target plat
   await flush();
   assert.match(b.results[0].message, /windows:missing-sprite: no PNG fallback/);
 });
+
+test('android export keeps donor flame shaders instead of replacing them', () => {
+  const source = fs.readFileSync(path.join(__dirname, '../pyodide-worker.js'), 'utf8');
+  const fn = source.match(/def patch_flame_shaders\(bundle, platform\):([\s\S]*?)\n# 供体贴图/);
+  assert.ok(fn, 'missing patch_flame_shaders in EXPORT_PY');
+  assert.match(fn[1], /if platform == 'android':\s*\n\s*return bundle/);
+});

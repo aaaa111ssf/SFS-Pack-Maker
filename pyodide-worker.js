@@ -27,6 +27,9 @@ def _platform_shaders():
     return _shader_cache
 
 def patch_flame_shaders(bundle, platform):
+    # 安卓 donor 本身就是原生编译，替换会丢火焰变体导致尾焰看不见
+    if platform == 'android':
+        return bundle
     table = _platform_shaders().get(platform)
     if not table:
         return bundle
